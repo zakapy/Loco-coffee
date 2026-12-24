@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" type="image/png" href="../img/icon-192.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<title>Loco — смена</title>
+<link rel="stylesheet" href="../css/panel.css">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../css/loco.css">
+</head>
+<body>
+<div id="root"></div>
+<script src="../lib/qrcode.js"></script>
+<script src="../js/config.js"></script>
+<script src="../demo/runtime.js"></script>
+<script src="../lib/jsQR.js"></script>
+<script src="../js/core.js"></script>
+<script>
+const SESSION='lc_staff_session',SRV='lc_staff_srv',IDLE=3650*24*3600e3;
+let S=loadShop(),me=null,cat='',selTable=null,tabNow='orders',stopQ='',stopCat='all',openOrd=null,showDone=false,loginErr='',busy=false,lastCount=-1;
+const $=s=>document.querySelector(s),root=$('#root');
+/* схема зала по эскизу владельца: 3 квадратных стола на 4 места (буквой Г), 3 круглых на 2 места; нумерация по часовой стрелке от левого квадратного */
+const TABLES=[
+  {n:1,x:116,y:62,round:false,seats:4},{n:2,x:252,y:62,round:false,seats:4},{n:3,x:252,y:170,round:false,seats:4},
+  {n:4,x:260,y:304,round:true,seats:2},{n:5,x:180,y:304,round:true,seats:2},{n:6,x:100,y:304,round:true,seats:2}
+];
+
+/* ---------- вход ---------- */
+function session(){try{const s=JSON.parse(localStorage.getItem(SESSION));if(s&&Date.now()-s.t<IDLE)return s}catch(e){}return null}
+function touch(){const s=session();if(s){s.t=Date.now();try{localStorage.setItem(SESSION,JSON.stringify(s))}catch(e){}}}
+const setMe=st=>{me={id:st.id,name:st.name,role:st.role,price:!!st.perms.price,stop:!!st.perms.stop,pause:!!st.perms.pause,bonus:st.perms.bonus!==false,active:true};return me};
+function logout(){
+  const tk=srvTok();
+  try{if(tk){const h={'Content-Type':'application/json',Authorization:'Bearer '+tk},post=(u,b)=>fetch(API+u,{method:'POST',headers:h,body:JSON.stringify(b||{})}).catch(()=>{});
+    (async()=>{try{const reg=await navigator.serviceWorker.getRegistration(),sub=reg&&await reg.pushManager.getSubscription();if(sub)await post('staff/push/unsubscribe',{endpoint:sub.endpoint})}catch(e){}await post('staff/logout')})()}
+    localStorage.removeItem(SESSION);localStorage.removeItem(SRV)}catch(e){};me=null;loginErr='';pushSt='';loginView()}
+function loginView(){
+  const left=lockLeft('staff');
+  root.innerHTML=`<div class="login"><form class="box" onsubmit="return doLogin(event)" autocomplete="on">
+  <img class="logoimg" src="../img/logo.svg" alt="Loco">
+  <h1>Вход для сотрудников</h1><p class="mu" style="margin-bottom:18px">Введите логин и пароль, которые выдал администратор.</p>
+  <input type="text" id="lg" name="username" autocomplete="username" placeholder="Логин" autocapitalize="off" autocorrect="off" required ${left?'disabled':''}>
+  <input type="password" id="pw" name="password" autocomplete="current-password" placeholder="Пароль" required ${left?'disabled':''}>
+  ${loginErr?`<div class="err">${loginErr}</div>`:''}
+  ${left?`<div class="err">Слишком много попыток. Подождите ${left} с.</div>`:''}
+  <button class="btn full" ${busy||left?'disabled':''}>${busy?'Проверяем…':'Войти'}</button>
+  <p class="mu" style="margin-top:18px">Нет доступа? Обратитесь к администратору. Эта страница не связана с приложением для гостей.</p></form></div>`;
+}
+async function doLogin(e){
+  e.preventDefault();if(busy||lockLeft('staff'))return false;
+  const lg=$('#lg').value.trim().toLowerCase(),pw=$('#pw').value;
+  busy=true;loginErr='';loginView();
+  {   // логин и пароль проверяет только сервер
+    try{
+      const j=await sapi('staff/login',{login:lg,password:pw});
+      if(j.need2faSetup){busy=false;tfx={step:'setup',ticket:j.ticket,secret:j.secret,login:j.login,err:'',busy:false};return tfView(),false}
+      if(j.need2fa){
+        if(j.owner)throw Object.assign(new Error('Учётная запись владельца входит через страницу /admin/'),{});
+        busy=false;tfx={step:'code',ticket:j.ticket,err:'',busy:false};return tfView(),false;
+      }
+      busy=false;enterStaff(j);return false;
+    }catch(x){loginErr=x.offline?'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз':x.status==404?'Откройте панель по личной ссылке, которую выдал администратор':(x.message||'Неверный логин или пароль')}
+    busy=false;loginView();return false;
+  }
+}
+
+function enterStaff(j){
+  localStorage.setItem(SRV,j.token);setMe(j.staff);
+  localStorage.setItem(SESSION,JSON.stringify({id:j.staff.id,t:Date.now(),me:j.staff}));
+  shopMut(x=>logAct(x,me.name,'Вошёл в смену'));start();
+}
+/* код из приложения-аутентификатора: подключение при первом входе по ссылке и ввод при следующих входах */
+let tfx=null;const TF_ISSUER='Loco';
+function tfView(){
+  const t=tfx,err=t.err?`<div class="err">${esc(t.err)}</div>`:'',btn=x=>`<button class="btn full" ${t.busy?'disabled':''}>${t.busy?'Проверяем…':x}</button>`,back=`<p class="mu" style="margin-top:14px"><a href="#" style="color:inherit" onclick="tfx=null;loginErr='';loginView();return false">Назад</a></p>`;
+  const shell=h=>root.innerHTML=`<div class="login"><div class="box"><img class="logoimg" src="../img/logo.svg" alt="Loco">${h}</div></div>`;
+  if(t.step=='setup')return shell(`<form onsubmit="return tfSend(event)"><h1>Подключите код</h1>
+    <p class="mu">1. Откройте Google Authenticator (или другое приложение для кодов). 2. Нажмите «+», затем «Сканировать QR-код».</p>
+    <div class="qrbox">${qrSvgOf(otpUri(t.login,t.secret,TF_ISSUER),5)}</div>
+    <p class="mu">Если сканировать нельзя, введите ключ вручную:</p><div class="secret">${t.secret.match(/.{1,4}/g).join(' ')}</div>
+    <label class="l" style="color:#fdf7e8bb">Код из приложения</label><input type="text" id="tfc" class="code6" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>${err}${btn('Подтвердить')}${back}</form>`);
+  if(t.step=='code')return shell(`<form onsubmit="return tfSend(event)"><h1>Код подтверждения</h1><p class="mu" style="margin-bottom:16px">Введите 6 цифр из приложения-аутентификатора. Если телефона нет под рукой, подойдёт один из резервных кодов (8 цифр).</p>
+    <input type="text" id="tfc" class="code6" inputmode="numeric" maxlength="9" autocomplete="one-time-code" placeholder="000000" required>${err}${btn('Войти')}${back}</form>`);
+  shell(`<h1>Резервные коды</h1><p class="mu">Сохраните их в надёжном месте. Каждый код подходит один раз, если не будет доступа к телефону. Больше они показаны не будут.</p>
+    <div class="codes">${t.codes.map(c=>`<span>${c}</span>`).join('')}</div><button class="btn full" onclick="const j=tfx.res;tfx=null;enterStaff(j)">Я сохранил коды, войти</button>`);
+  const c=$('#tfc');if(c)c.focus();
+}
+async function tfSend(e){
+  e.preventDefault();const t=tfx;if(!t||t.busy)return false;
+  const code=$('#tfc').value.trim();t.err='';t.busy=true;tfView();
+  try{
+    const j=await sapi(t.step=='setup'?'staff/login/2fa-setup':'staff/login/2fa',{ticket:t.ticket,code});
+    if(t.step=='setup'){t.res=j;t.codes=j.codes;t.step='codes';t.busy=false;return tfView(),false}
+    tfx=null;enterStaff(j);return false;
+  }catch(x){
+    if(x.code=='ticket'){tfx=null;loginErr='Время ожидания истекло, войдите заново';return loginView(),false}
+    t.err=x.offline?'Нет связи с сервером':x.message;
+  }
+  t.busy=false;tfView();return false;
+}
+
+
+/* ---------- сканер QR гостя и начисление бонусов (через сервер) ---------- */
+const API=(window.LC_API||'').replace(/\/+$/,'')+'/api/';
+const srvTok=()=>{try{return localStorage.getItem(SRV)}catch(e){return null}};
+async function sapi(path,body){
+  const h={'Content-Type':'application/json'},t=srvTok();if(t)h.Authorization='Bearer '+t;
+  let r,j=null;
+  try{r=await fetch(API+path,{method:'POST',headers:h,body:JSON.stringify(body||{})});j=await r.json()}catch(e){}
+  if(!j)throw Object.assign(new Error('Нет связи с сервером'),{offline:true});
+  if(!r.ok)throw Object.assign(new Error(j.error||'Ошибка'),{code:j.code,status:r.status});
+  return j;
+}
+async function srvLogin(lg,pw){
+  try{const j=await sapi('staff/login',{login:lg,password:pw});localStorage.setItem(SRV,j.token);return true}catch(e){try{localStorage.removeItem(SRV)}catch(x){}return false}
+}
+/* сумма прописью: чтобы 500 и 50000 нельзя было перепутать на глаз */
+function ruWords(n){
+  const u=['','один','два','три','четыре','пять','шесть','семь','восемь','девять','десять','одиннадцать','двенадцать','тринадцать','четырнадцать','пятнадцать','шестнадцать','семнадцать','восемнадцать','девятнадцать'],
+    t=['','','двадцать','тридцать','сорок','пятьдесят','шестьдесят','семьдесят','восемьдесят','девяносто'],
+    h=['','сто','двести','триста','четыреста','пятьсот','шестьсот','семьсот','восемьсот','девятьсот'];
+  const tri=(x,f)=>{const r=[];r.push(h[Math.floor(x/100)]);const y=x%100;if(y<20){let w=u[y];if(f&&y==1)w='одна';if(f&&y==2)w='две';r.push(w)}else{r.push(t[Math.floor(y/10)]);let w=u[y%10];if(f&&y%10==1)w='одна';if(f&&y%10==2)w='две';r.push(w)}return r.filter(Boolean).join(' ')};
+  const pl=(x,a,b,c)=>{const m=x%100,d=x%10;return m>10&&m<20?c:d==1?a:d>1&&d<5?b:c};
+  const th=Math.floor(n/1000),rest=n%1000,out=[];
+  if(th)out.push(tri(th,true),pl(th,'тысяча','тысячи','тысяч'));
+  if(rest||!th)out.push(rest?tri(rest,false):'ноль');
+  out.push(pl(n,'рубль','рубля','рублей'));
+  return out.join(' ');
+}
+let sc=null,scStream=null,scRaf=0;
+function openScan(){
+  if(!me.bonus)return;
+  sc={step:'cam',err:''};scDraw();startCam();
+}
+function closeScan(){stopCam();sc=null;const e=$('#scan');if(e)e.remove()}
+function scShell(inner){let e=$('#scan');if(!e){e=document.createElement('div');e.id='scan';e.className='scan';document.body.appendChild(e)}e.innerHTML=`<div class="sb">${inner}</div>`}
+function scDraw(){
+  if(!sc)return;
+  if(sc.step=='cam')scShell(`<h3>Сканирование карты</h3><div class="cam"><video id="vid" playsinline muted></video><div class="fr"></div></div>
+    <p class="mu" style="margin-bottom:12px">Наведите камеру на QR-код в приложении гостя. Код одноразовый: если не считался, пусть гость обновит экран.</p>
+    ${sc.err?`<div class="errb">${esc(sc.err)}</div>`:''}<button class="btn full" onclick="scFind()">Найти по 4 цифрам номера</button><button class="btn o full" style="margin-top:8px" onclick="closeScan()">Отмена</button>`);
+  else if(sc.step=='find'){
+    scShell(`<h3>Поиск гостя</h3><p class="mu" style="margin-bottom:10px">Гость называет последние 4 цифры номера телефона. Покажем только имя и эти цифры.</p>
+      <input class="amt" id="l4" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="0000" value="${esc(sc.l4||'')}" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,4);sc.l4=this.value;if(this.value.length==4)scSearch()">
+      ${sc.err?`<div class="errb">${esc(sc.err)}</div>`:''}
+      ${(sc.found||[]).map((f,i)=>`<button class="btn o full" style="margin-top:8px;display:flex;justify-content:space-between" onclick="scPick(${i})"><span>${esc(f.name)}</span><span class="mu">•••• ${esc(f.last4)}</span></button>`).join('')}
+      ${sc.found&&!sc.found.length?'<div class="mu" style="margin-top:10px">Гостей с такими цифрами нет</div>':''}
+      <button class="btn o full" style="margin-top:12px" onclick="openScan()">Назад к камере</button>`);
+    setTimeout(()=>{const a=$('#l4');if(a&&!sc.found)a.focus()},50);
+  }
+  else if(sc.step=='card'){
+    const u=sc.d.user,since=new Date(u.since).toLocaleDateString('ru-RU');
+    const lastMin=u.last?Math.floor((Date.now()-u.last.t)/60000):null;
+    scShell(`<h3>Карта гостя</h3><div class="nm">${esc(u.name)}</div><div class="mu" style="margin-bottom:10px">${esc(u.phone)}</div>
+      ${u.birthdayToday?'<span class="tag bd">🎂 День рождения сегодня</span>':''}<span class="tag">Уровень «${esc(u.level)}» · ${u.rate}%</span><span class="tag">Карта с ${since}</span>
+      ${lastMin!==null&&lastMin<10?`<div class="warnb">Последнее начисление было ${lastMin<1?'только что':lastMin+' мин назад'} (${rub(u.last.amount)}). Не дубль ли это?</div>`:''}
+      <label class="mu" style="display:block;margin:14px 0 6px">Сумма заказа, ₽</label>
+      <input class="amt" id="amt" type="text" inputmode="numeric" autocomplete="off" placeholder="0" value="${sc.amount||''}" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)">
+      ${sc.err?`<div class="errb">${esc(sc.err)}</div>`:''}
+      <button class="btn full" style="margin-top:12px" onclick="scNext()">Продолжить</button><button class="btn o full" style="margin-top:8px" onclick="scPhone()">Запрос на смену номера</button><button class="btn o full" style="margin-top:8px" onclick="closeScan()">Отмена</button>`);
+    setTimeout(()=>{const a=$('#amt');if(a)a.focus()},50);
+  }else if(sc.step=='phone'){
+    const u=sc.d.user;
+    scShell(`<h3>Смена номера</h3><p class="mu" style="margin-bottom:10px">Гость: <b>${esc(u.name)}</b>, сейчас номер ${esc(u.phone)}. Новый номер назовёт гость. Запрос уйдёт владельцу, номер изменит он.</p>
+      <input class="amt" id="np" type="tel" inputmode="tel" autocomplete="off" placeholder="+7 (900) 000-00-00" value="${esc(sc.np||'')}" oninput="sc.np=this.value" style="font-size:22px">
+      ${sc.err?`<div class="errb">${esc(sc.err)}</div>`:''}
+      <button class="btn full" id="npb" style="margin-top:12px" onclick="scPhoneSend()">Отправить владельцу</button><button class="btn o full" style="margin-top:8px" onclick="sc.step='card';sc.err='';scDraw()">Назад</button>`);
+    setTimeout(()=>{const a=$('#np');if(a)a.focus()},50);
+  }else if(sc.step=='phoneok'){
+    scShell(`<div class="okmark">✓</div><h3 style="text-align:center;margin-top:10px">Запрос передан владельцу</h3><p class="mu" style="text-align:center">Когда владелец изменит номер, гость получит уведомление. Входить по SMS нужно будет на новый номер.</p><button class="btn full" style="margin-top:14px" onclick="closeScan()">Закрыть</button>`);
+  }else if(sc.step=='confirm'){
+    const u=sc.d.user,a=sc.amount,earn=Math.floor(a*u.rate/100),big=a>=sc.d.bigAmount;
+    scShell(`<h3>Проверьте сумму</h3><p class="mu" style="text-align:center">Сумма заказа ${esc(u.name)}</p>
+      <div class="big">${rub(a)}</div><div class="words">${ruWords(a)}</div>
+      <div class="kv"><span>Будет начислено</span><b>+${earn} бонусов (${u.rate}%)</b></div>
+      ${big?`<div class="errb"><b>Крупная сумма!</b> Убедитесь, что не лишний ноль. Введите сумму ещё раз, чтобы подтвердить.</div><input class="amt" id="re" type="text" inputmode="numeric" autocomplete="off" placeholder="Введите ${a}" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6);scRe()">`:''}
+      ${sc.err?`<div class="errb">${esc(sc.err)}</div>`:''}
+      <button class="btn ok full" id="okb" style="margin-top:12px" ${big?'disabled':''} onclick="scDo()">Да, сумма верная, начислить</button>
+      <button class="btn o full" style="margin-top:8px" onclick="sc.step='card';sc.err='';scDraw()">Нет, исправить</button>`);
+  }else if(sc.step=='done'){
+    const r=sc.res;
+    scShell(`<div class="okmark">✓</div><h3 style="text-align:center;margin-top:10px">Бонусы начислены</h3>
+      <div class="kv"><span>Гость</span><b>${esc(r.name)}</b></div><div class="kv"><span>Сумма заказа</span><b>${rub(r.amount)}</b></div>
+      <div class="kv"><span>Начислено</span><b>+${r.earn}</b></div>
+      <button class="btn full" style="margin-top:14px" onclick="openScan()">Сканировать следующего</button><button class="btn o full" style="margin-top:8px" onclick="closeScan()">Закрыть</button>`);
+  }else if(sc.step=='load')scShell(`<h3>Проверяем карту…</h3><p class="mu">Секунду</p>`);
+}
+function scPhone(){sc.step='phone';sc.err='';sc.np='';scDraw()}
+async function scPhoneSend(){
+  const b=$('#npb');if(b){if(b.dataset.busy)return;b.dataset.busy=1;b.disabled=true}
+  try{await sapi('staff/phone-request',{ticket:sc.d.ticket,phone:sc.np||''});sc.step='phoneok';sc.err='';shopMut(x=>logAct(x,me.name,'Передан владельцу запрос на смену номера гостя '+sc.d.user.name))}
+  catch(e){sc.err=e.message;if(e.code=='ticket_expired'||e.status==401){sc.step='cam';startCam()}}
+  scDraw();
+}
+function scFind(){stopCam();sc.step='find';sc.err='';sc.l4='';sc.found=null;scDraw()}
+async function scSearch(){
+  try{const j=await sapi('staff/find',{last4:sc.l4});sc.found=j.found;sc.err=''}catch(e){sc.err=e.message;sc.found=null}
+  scDraw();
+}
+async function scPick(i){
+  const f=sc.found[i];if(!f)return;sc.step='load';scDraw();
+  try{sc.d=await sapi('staff/pick',{ref:f.ref});sc.step='card';sc.err='';sc.amount=0}catch(e){sc.err=e.message;sc.step='find'}
+  scDraw();
+}
+function scNext(){
+  const a=parseInt($('#amt').value,10);sc.amount=a||0;
+  if(!(a>=1)){sc.err='Введите сумму заказа';return scDraw()}
+  if(a>sc.d.maxAmount){sc.err='Сумма больше допустимой ('+sc.d.maxAmount+' ₽). Проверьте ввод';return scDraw()}
+  sc.err='';sc.step='confirm';scDraw();
+}
+function scRe(){const b=$('#okb'),r=$('#re');if(b&&r)b.disabled=parseInt(r.value,10)!==sc.amount}
+async function scDo(){
+  const b=$('#okb');if(b){if(b.dataset.busy)return;b.dataset.busy=1;b.disabled=true}
+  try{
+    const r=await sapi('staff/accrue',{ticket:sc.d.ticket,amount:sc.amount,confirmAmount:sc.amount});
+    sc.res=r;sc.step='done';shopMut(x=>logAct(x,me.name,`Начислено ${r.earn} бонусов гостю ${r.name} (заказ ${r.amount} ₽)`));scDraw();
+  }catch(e){
+    if(e.code=='done'){sc.res={name:sc.d.user.name,amount:sc.amount,earn:0,bonus:'—'};}
+    sc.err=e.message;
+    if(e.code=='ticket_expired'||e.code=='done'||e.status==401){sc.step='cam';startCam()}else sc.step='confirm';
+    scDraw();
+  }
+}
+async function scLookup(qr){
+  sc.step='load';scDraw();
+  try{sc.d=await sapi('staff/lookup',{qr});sc.step='card';sc.err='';sc.amount=0;scDraw();beep()}
+  catch(e){sc.step='cam';sc.err=e.status==401?'Сессия сервера закончилась. Выйдите и войдите снова':e.message;scDraw();startCam()}
+}
+async function startCam(){
+  stopCam();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){sc.err='Камера недоступна. Откройте панель по https или localhost';return scDraw()}
+  try{
+    scStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  }catch(e){
+    sc.err=e&&e.name=='NotAllowedError'?'Нет доступа к камере. Разрешите её в настройках браузера':'Не удалось включить камеру';return scDraw()
+  }
+  if(!sc||sc.step!='cam'){stopCam();return}
+  const v=$('#vid');if(!v){stopCam();return}
+  v.srcObject=scStream;try{await v.play()}catch(e){}
+  const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+  const det=('BarcodeDetector' in window)?new BarcodeDetector({formats:['qr_code']}):null;
+  let busy=false,bad=0;
+  const loop=async()=>{
+    if(!sc||sc.step!='cam'||!scStream)return;
+    if(v.readyState>=2&&!busy){
+      busy=true;let txt=null;
+      try{
+        if(det){const r=await det.detect(v);if(r[0])txt=r[0].rawValue}
+        else{
+          const k=Math.min(1,640/Math.max(v.videoWidth,1));cv.width=Math.round(v.videoWidth*k);cv.height=Math.round(v.videoHeight*k);
+          cx.drawImage(v,0,0,cv.width,cv.height);
+          const q=jsQR(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'dontInvert'});if(q)txt=q.data;
+        }
+      }catch(e){}
+      busy=false;
+      if(txt){
+        if(/^BZD?1\./.test(txt)){stopCam();return scLookup(txt)}
+        if(!bad++||bad%40==0){sc.err='Это не QR-код карты Loco';const h=$('#scan .mu');if(h)h.insertAdjacentHTML('afterend','<div class="errb">'+sc.err+'</div>')}
+      }
+    }
+    scRaf=requestAnimationFrame(loop);
+  };
+  scRaf=requestAnimationFrame(loop);
+}
+function stopCam(){cancelAnimationFrame(scRaf);if(scStream){scStream.getTracks().forEach(t=>t.stop());scStream=null}}
+
+
+/* ---------- экстренная остановка приёма заказов (только по праву от владельца) ---------- */
+let pz=null;
+function openPause(){if(!refresh()||!me.pause)return;pz={step:'reason',i:-1,note:''};pzDraw()}
+function openResume(){if(!refresh()||!me.pause)return;pz={step:'resume'};pzDraw()}
+function closePz(){pz=null;const e=$('#pz');if(e)e.remove()}
+function pzShell(inner){let e=$('#pz');if(!e){e=document.createElement('div');e.id='pz';e.className='scan';document.body.appendChild(e)}e.innerHTML=`<div class="sb">${inner}</div>`}
+function pzDraw(){
+  if(!pz)return;
+  if(pz.step=='reason')pzShell(`<h3>Остановить приём заказов</h3><p class="mu" style="margin-bottom:12px">Выберите причину. Её увидит владелец.</p>
+    <div class="reasons">${PAUSE_REASONS.map((r,i)=>`<button class="${pz.i==i?'on':''}" onclick="pz.i=${i};pzDraw()">${esc(r)}</button>`).join('')}</div>
+    <input type="text" id="pzn" maxlength="120" placeholder="Комментарий (необязательно)" value="${esc(pz.note)}" oninput="pz.note=this.value" style="margin-top:10px">
+    ${pz.err?`<div class="errb">${esc(pz.err)}</div>`:''}
+    <button class="btn full" onclick="pzNext()">Продолжить</button><button class="btn o full" style="margin-top:8px" onclick="closePz()">Отмена</button>`);
+  else if(pz.step=='confirm')pzShell(`<div class="okmark" style="color:var(--er)">!</div><h3 style="text-align:center;margin-top:10px">Точно остановить приём?</h3>
+    <p class="mu" style="text-align:center;margin:0 0 12px">Причина: <b>${esc(PAUSE_REASONS[pz.i])}</b>${pz.note?'<br>'+esc(pz.note):''}</p>
+    <div class="warnb">Гости не смогут оформлять новые заказы. Уже принятые заказы останутся в работе. Владелец увидит остановку.</div>
+    <button class="btn red full" style="margin-top:6px;background:var(--er);color:#fdf7e8" id="pzb" onclick="pzDo()">Да, остановить приём</button><button class="btn o full" style="margin-top:8px" onclick="pz.step='reason';pzDraw()">Назад</button>`);
+  else if(pz.step=='resume')pzShell(`<h3>Возобновить приём заказов?</h3><p class="mu" style="margin-bottom:12px">Гости снова смогут оформлять заказы.</p>
+    <button class="btn ok full" id="pzb" onclick="resumeDo()">Да, возобновить</button><button class="btn o full" style="margin-top:8px" onclick="closePz()">Отмена</button>`);
+}
+function pzNext(){if(pz.i<0){pz.err='Выберите причину';return pzDraw()}pz.err='';pz.step='confirm';pzDraw()}
+function pzDo(){const b=$('#pzb');if(b){if(b.dataset.busy)return;b.dataset.busy=1}if(!refresh()||!me.pause)return closePz();setPause(true,me.name,PAUSE_REASONS[pz.i],pz.note.trim());closePz();S=loadShop();toast('Приём заказов приостановлен');paint();scrollTo(0,0)}
+function resumeDo(){const b=$('#pzb');if(b){if(b.dataset.busy)return;b.dataset.busy=1}if(!refresh()||!me.pause)return closePz();setPause(false,me.name);closePz();S=loadShop();toast('Приём заказов возобновлён');paint();scrollTo(0,0)}
+
+/* ---------- панель ---------- */
+function refresh(){
+  S=loadShop();
+  return !!me;
+}
+function tableState(n){
+  const a=S.orders.filter(o=>o.table==n&&o.st<3);
+  if(!a.length)return {s:'free',c:0};
+  return {s:a.some(o=>o.st==0)?'new':a.some(o=>o.st==1)?'work':'ready',c:a.length};
+}
+function mapSvg(){
+  let s=`<svg viewBox="0 0 360 372" role="img" aria-label="План зала">
+  <path d="M50 8H322V246H354V364H6V246H50Z" fill="#fdf7e8" stroke="#66011944" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M50 8V176M50 226V246" stroke="#66011944" stroke-width="2.2" fill="none"/>
+  <path d="M50 176V226" stroke="#fdf7e8" stroke-width="5"/>
+  <path d="M30 176H50M30 226H50" stroke="#660119" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="18" y="205" text-anchor="middle" transform="rotate(-90 18 205)" style="font:400 11px var(--sans);fill:#660119;letter-spacing:.2em">ВХОД</text>
+  <path d="M26 201h20m-6-5 6 5-6 5" stroke="#660119" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+  TABLES.forEach(t=>{
+    const st=tableState(t.n),sel=selTable==t.n;
+    s+=`<g class="tb s-${st.s} ${sel?'sel':''}" onclick="selT(${t.n})" role="button" aria-label="Стол ${t.n}">`+
+    (t.round?`<circle class="ring" cx="${t.x}" cy="${t.y}" r="31"/><circle class="sh" cx="${t.x}" cy="${t.y}" r="26"/>`:`<rect class="ring" x="${t.x-35}" y="${t.y-35}" width="70" height="70" rx="18"/><rect class="sh" x="${t.x-31}" y="${t.y-31}" width="62" height="62" rx="14"/>`)+
+    `<text x="${t.x}" y="${t.y+3}" text-anchor="middle">${t.n}</text><text class="sub" x="${t.x}" y="${t.y+16}" text-anchor="middle">${t.seats} места</text>`+
+    (st.c?`<circle class="bd" cx="${t.x+(t.round?20:26)}" cy="${t.y-(t.round?20:26)}" r="9"/><text class="bt" x="${t.x+(t.round?20:26)}" y="${t.y-(t.round?16.5:22.5)}" text-anchor="middle">${st.c}</text>`:'')+`</g>`;
+  });
+  return s+'</svg>';
+}
+function selT(n){selTable=selTable==n?null:n;openOrd=null;paint()}
+function optsHtml(l){return (l.opts||[]).map(x=>`<div class="ol"><span>${esc(x.t)}</span><b>${x.p?'+'+x.p+' ₽':'бесплатно'}</b></div>`).join('')||'<div class="ol"><span>Без добавок</span></div>'}
+const tblName=o=>o.table=='take'?'с собой':o.table=='hall'?'в заведении (стол по приходу)':'стол '+o.table;
+/* выданные и отменённые заказы раскрываются полностью: состав, добавки, пожелания и комментарий нужны, если гость оспаривает заказ */
+let openDoneId=null;
+function doneCard(o){
+  const op=openDoneId==o.id;
+  return `<div class="card w" style="margin-top:10px"><button style="all:unset;display:block;width:100%;cursor:pointer" onclick="openDoneId=openDoneId==${o.id}?null:${o.id};paint()"><div class="row" style="border:0;padding:0"><b>№${ono(o)} · ${tblName(o)}</b><span class="pill p3">${o.st==4?'отменён':'выдан'}</span></div><div class="mu">${o.lines.map(l=>esc(l.n)+' ×'+l.qty).join(', ')} · ${rub(o.paid!=null?o.paid:o.sum)}</div><div class="mu" style="font-size:12px;margin-top:4px">${op?'Свернуть ▲':'Подробнее ▼'}</div></button>
+  ${op?`<div class="ob" style="margin-top:8px">
+    ${o.name?`<div class="ol"><span>Гость</span><b>${esc(o.name)}</b></div>`:''}
+    <div class="ol"><span>Принят в</span><b>${hm(o.t)}</b></div>
+    ${o.upd?`<div class="ol"><span>${o.st==4?'Отменён в':'Выдан в'}</span><b>${hm(o.upd)}</b></div>`:''}
+    <div class="ol"><span>Куда нести</span><b>${tblName(o)}</b></div>
+    <div class="ol"><span>Оплата</span><b>${o.pay=='cash'?'на кассе, '+rub(o.paid!=null?o.paid:o.sum):'онлайн'}</b></div>
+    ${o.spent?`<div class="ol"><span>${o.disc?'<b>СКИДКА '+o.disc+'%</b> (бонусы)':'Списано бонусов'}</span><b>${o.disc?'−'+rub(o.spent):o.spent}</b></div>`:''}
+    ${o.st==4&&o.reason?`<div class="note">Причина отмены: ${esc(o.reason)}</div>`:''}
+    ${o.note?`<div class="note">Комментарий к заказу: ${esc(o.note)}</div>`:''}
+    ${o.lines.map(l=>`<div class="ln"><div class="t"><span>${esc(l.n)} × ${l.qty}</span><span>${rub(l.unit*l.qty)}</span></div>${optsHtml(l)}${l.note?`<div class="note">Пожелание: ${esc(l.note)}</div>`:''}</div>`).join('')}
+    <div class="ol"><span>Итого</span><b>${rub(o.paid!=null?o.paid:o.sum)}</b></div></div>`:''}</div>`;
+}
+/* что и как должен оплатить гость: сумма крупно, для кассы — предупреждение не отдавать заказ без оплаты */
+function payBox(o){
+  const amt=rub(o.paid!=null?o.paid:o.sum),sp=o.spent?`<div class="pb-s">${o.disc?`Скидка ${o.disc}% (бонусы): ${rub(o.sum)} − ${rub(o.spent)}`:`Ещё ${o.spent} бонусов списано с карты гостя`}</div>`:'';
+  return o.pay=='cash'
+    ?`<div class="payb cash"><div class="pb-t">Гость платит на кассе</div><div class="pb-a">${amt}</div>${sp}<div class="pb-w">⚠ Сначала примите оплату, потом отдавайте заказ</div></div>`
+    :`<div class="payb on"><div class="pb-t">Оплачено онлайн</div><div class="pb-a">${amt}</div>${sp}<div class="pb-w">Брать деньги не нужно</div></div>`;
+}
+function ordCard(o){
+  const op=openOrd==o.id,min=Math.floor((Date.now()-o.t)/60000),late=o.st<2&&min>=7;
+  return `<div class="ord ${op&&selTable==o.table?'hl':''} ${late?'late':''}">
+  <button class="oh" onclick="openO(${o.id})"><div class="tn"><small>${o.table=='take'||o.table=='hall'?'':'стол'}</small>${o.table=='take'?'↗':o.table=='hall'?'🏠':o.table}</div><div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="onum">№${ono(o)}</b><span class="pill p${o.st}">${['Новый','Готовится','Готов'][o.st]}</span>${late?`<span class="pill p0">${o.st==1?'готовится':'ждёт'} ${min} мин</span>`:''}</div><div class="mu" style="margin-top:3px">${o.lines.map(l=>esc(l.n)+' ×'+l.qty).join(', ')}</div></div><div style="text-align:right"><b>${rub(o.paid!=null?o.paid:o.sum)}</b><div class="mu">${ago(o.t)}</div>${o.pay=='cash'?'<span class="pbadge cash">на кассе</span>':'<span class="pbadge on">оплачено</span>'}</div></button>
+  ${op?`<div class="ob">
+    ${payBox(o)}
+    ${o.name?`<div class="ol"><span>Гость</span><b>${esc(o.name)}</b></div>`:''}
+    <div class="ol"><span>Куда нести</span><b>${tblName(o)}</b></div>
+    ${o.spent?`<div class="ol"><span>${o.disc?'<b>СКИДКА '+o.disc+'%</b> (бонусы)':'Списано бонусов'}</span><b>${o.disc?'−'+rub(o.spent):o.spent}</b></div>`:''}
+    <div class="ol"><span>Принят в</span><b>${hm(o.t)}</b></div>
+    ${o.note?`<div class="note">Комментарий к заказу: ${esc(o.note)}</div>`:''}
+    ${o.lines.map(l=>`<div class="ln"><div class="t"><span>${esc(l.n)} × ${l.qty}</span><span>${rub(l.unit*l.qty)}</span></div>${optsHtml(l)}${l.note?`<div class="note">Пожелание: ${esc(l.note)}</div>`:''}</div>`).join('')}
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ${o.st==1?'ok':''}" style="flex:1" onclick="nextSt(${o.id})">${o.st==2&&o.pay=='cash'?'Оплата получена, выдать':['Взять в работу','Готов, позвать гостя','Выдан'][o.st]}</button><button class="btn o" onclick="cancelO(${o.id})">Отмена</button></div>
+  </div>`:''}</div>`;
+}
+const LATE_MIN=10;
+const lateList=()=>S.orders.filter(o=>o.st==0&&Date.now()-o.t>=LATE_MIN*60000);
+const lateSeen=new Set();
+/* напоминание: заказ не взят в работу больше 10 минут: плашка вверху, звонок и сообщение (один раз на заказ) */
+setInterval(()=>{if(!me)return;const l=lateList().filter(o=>!lateSeen.has(o.id));if(l.length){l.forEach(o=>lateSeen.add(o.id));beep();toast('⏰ Заказ №'+ono(l[0])+' ждёт уже '+Math.floor((Date.now()-l[0].t)/60000)+' мин. Возьмите его в работу')}if(lateList().length&&!$('#cx')&&!$('#pz')&&!document.hidden){const a=document.activeElement;if(!(a&&['INPUT','TEXTAREA'].includes(a.tagName)))paint()}},30000);
+function openO(id){openOrd=openOrd==id?null:id;const o=S.orders.find(x=>x.id==id);selTable=openOrd&&o&&o.table!='take'&&o.table!='hall'?+o.table:null;paint()}
+function nextSt(id){const o0=S.orders.find(o=>o.id==id);if(o0&&o0.sid&&o0.st<3)setSrvSt(o0.sid,o0.st+1);shopMut(x=>{const o=x.orders.find(o=>o.id==id);if(o&&o.st<3)o.st++;if(o&&o.st==2)logAct(x,me.name,'Заказ №'+ono(o)+' готов')});openOrd=null;touch();paint()}
+/* отмена заказа в два шага: причина → подтверждение (защита от случайного нажатия) */
+const CANCEL_REASONS=['Гость заказал случайно','Гость передумал','Гость не пришёл за заказом','Нет позиции или ингредиента','Ошибка при оформлении'];
+let cx=null;
+function cancelO(id){const o=S.orders.find(o=>o.id==id);if(!o||o.st>=3)return;cx={id,step:'reason',i:-1,txt:'',err:''};cxDraw()}
+function closeCx(){cx=null;const e=$('#cx');if(e)e.remove()}
+function cxReason(){return cx.txt.trim().length>=3?cx.txt.trim():(cx.i>=0?CANCEL_REASONS[cx.i]:'')}
+function cxDraw(){
+  if(!cx)return;const o=S.orders.find(o=>o.id==cx.id);if(!o){closeCx();return}
+  let e=$('#cx');if(!e){e=document.createElement('div');e.id='cx';e.className='scan';document.body.appendChild(e)}
+  const bon=(o.spent?`<p class="mu" style="margin:10px 0">Гостю вернутся списанные бонусы: ${o.spent}.</p>`:'')+(o.pay=='online'?`<p class="mu" style="margin:10px 0"><b>Оплачено онлайн:</b> деньги вернуть через платёжную систему.</p>`:'');
+  e.innerHTML=`<div class="sb">`+(cx.step=='reason'?`<h3>Отмена заказа №${ono(o)}</h3><p class="mu" style="margin-bottom:12px">Выберите причину или впишите свою.</p>
+    <div class="reasons">${CANCEL_REASONS.map((r,k)=>`<button class="${cx.i==k&&!cx.txt.trim()?'on':''}" onclick="cx.i=${k};cx.txt='';cxDraw()">${esc(r)}</button>`).join('')}</div>
+    <input type="text" id="cxt" maxlength="120" placeholder="Другая причина" value="${esc(cx.txt)}" oninput="cx.txt=this.value;cx.err=''" style="margin-top:10px">
+    ${o.spent?`<p class="mu" style="margin-top:10px">Если гость списывал бонусы (${o.spent}), они вернутся на его карту.</p>`:''}${o.pay=='online'?`<p class="mu" style="margin-top:10px"><b>Заказ оплачен онлайн:</b> деньги нужно вернуть гостю через платёжную систему.</p>`:''}
+    ${cx.err?`<div class="errb">${esc(cx.err)}</div>`:''}
+    <button class="btn full" onclick="cxNext()">Продолжить</button><button class="btn o full" style="margin-top:8px" onclick="closeCx()">Не отменять</button>`
+   :`<div class="okmark" style="color:var(--er)">!</div><h3 style="text-align:center;margin-top:10px">Точно отменить заказ №${ono(o)}?</h3>
+    <p class="mu" style="text-align:center;margin:10px 0">Причина: «${esc(cxReason())}». Отменённый заказ вернуть нельзя.</p>${bon?bon.replace('margin:10px 0','margin:0 0 10px;text-align:center'):''}
+    <button class="btn full" style="background:var(--er)" id="cxb" onclick="cxDo()">Да, отменить заказ</button><button class="btn o full" style="margin-top:8px" onclick="cx.step='reason';cxDraw()">Назад</button>`)+`</div>`;
+}
+function cxNext(){if(!cx)return;if(!cxReason()){cx.err='Выберите причину или впишите свою (не короче 3 символов)';cxDraw();return}cx.step='confirm';cxDraw()}
+function cxDo(){
+  if(!cx)return;const id=cx.id,reason=cxReason();if(!reason)return;closeCx();
+  const o0=S.orders.find(o=>o.id==id);if(o0&&o0.sid&&o0.st<3)setSrvSt(o0.sid,4,reason);
+  shopMut(x=>{const o=x.orders.find(o=>o.id==id);if(o&&o.st<3){o.st=4;logAct(x,me.name,'Отменён заказ №'+ono(o)+': '+reason)}});openOrd=null;touch();paint();
+  toast('Заказ №'+(o0?ono(o0):id)+' отменён'+(o0&&o0.spent?', бонусы вернутся гостю':''));
+}
+/* ---------- заказы с сервера: гости со всех телефонов попадают сюда ---------- */
+async function setSrvSt(sid,st,reason){try{await sapi('staff/orders/set',{id:sid,st,reason});pullOrders()}catch(e){if(e.status==401)srvExpired();else if(!e.offline)toast(e.message);else toast('Нет связи: статус не сохранился на сервере')}}
+let srvWarned=false;
+function srvExpired(){if(srvWarned)return;srvWarned=true;toast('Сессия сервера закончилась: войдите заново');setTimeout(()=>{srvWarned=false;logout()},1500)}
+let pulling=false;
+async function pullOrders(){
+  if(!srvTok()||pulling)return false;pulling=true;
+  try{
+    const j=await sapi('staff/orders');let added=0;
+    shopMut(x=>{
+      const onSrv=new Set(j.orders.map(so=>so.id));
+      const n0=x.orders.length;x.orders=x.orders.filter(o=>!(o.sid&&o.st<3&&!onSrv.has(o.sid)));if(x.orders.length!=n0)added++;   // заказов нет на сервере (например, после очистки базы): убираем из списка, чтобы не висели «ждёт N мин»
+      j.orders.slice().reverse().forEach(so=>{
+        const l=x.orders.find(o=>o.sid==so.id);
+        if(l){l.num=so.num;if(l.st!=so.st)l.st=so.st;l.reason=so.reason||'';l.upd=so.upd;return}
+        x.orders.push({id:x.nextId++,sid:so.id,num:so.num,table:so.table,lines:so.lines,sum:so.sum,spent:so.spent,disc:so.disc,paid:so.paid,earn:0,credited:true,pay:so.pay,st:so.st,t:so.t,name:so.name,phone:so.phone,note:so.note,reason:so.reason||'',upd:so.upd,ps:so.ps||''});added++;
+      });
+    });
+    return added>0;
+  }catch(e){if(e.status==401)srvExpired();return false}
+  finally{pulling=false}
+}
+/* ---------- стоп-лист: поиск, фильтры, крупные строки ---------- */
+const imgSrc=u=>/^(data:|https?:|\/)/.test(u)?u:'../'+u;
+const catOn=n=>(S.cats.find(c=>c.n==n)||{}).on!==0;   // раздел, выключенный владельцем, бариста не видит
+const shown=()=>S.items.filter(i=>catOn(i.c));
+const itemsCats=()=>S.cats.filter(c=>c.on!==0).map(c=>c.n).filter(n=>S.items.some(i=>i.c==n));
+function stopRows(){
+  const q=stopQ.trim().toLowerCase();
+  const list=shown().filter(i=>(!q||i.n.toLowerCase().includes(q))&&(stopCat=='all'||(stopCat=='off'?!i.on:i.c==stopCat)));
+  if(!list.length)return `<div class="card mu" style="text-align:center;padding:30px">${stopCat=='off'&&!q?'Всё в наличии. Ничего не закончилось.':'Ничего не найдено.'}</div>`;
+  return S.groups.map(g=>{
+    const cs=itemsCats().filter(c=>S.cats.find(x=>x.n==c).g==g&&list.some(i=>i.c==c));
+    return cs.map(c=>{
+      const its=list.filter(i=>i.c==c),allOn=its.every(i=>i.on);
+      return `<div class="sh"><span>${esc(c)}</span>${me.stop&&its.length>1?`<button class="btn sm o" onclick="togCat('${esc(c)}')">${allOn?'Всё в стоп':'Вернуть всё'}</button>`:''}</div>`+
+      its.map(i=>`<button class="sr ${i.on?'':'off'}" ${me.stop?'':'disabled'} onclick="tog(${i.id})" aria-pressed="${!i.on}">${i.img?`<img src="${esc(imgSrc(i.img))}" alt="" loading="lazy" onerror="this.outerHTML='<i class=ph></i>'">`:'<i class="ph"></i>'}<span class="n"><b>${esc(i.n)}</b><small>${i.on?'в наличии':'нет в наличии'}</small></span><span class="sw ${i.on?'on':''}"><i></i></span></button>`).join('');
+    }).join('');
+  }).join('');
+}
+function stopView(){
+  const off=shown().filter(i=>!i.on).length,cats=itemsCats();
+  return `${me.stop?'':'<div class="warn">Стоп-лист вам не доступен. Обратитесь к владельцу.</div>'}
+  <input class="sq" type="search" id="sq" placeholder="Найти позицию" autocomplete="off" value="${esc(stopQ)}" oninput="stopQ=this.value;$('#srows').innerHTML=stopRows()">
+  <div class="fchips"><button class="${stopCat=='all'?'on':''}" onclick="setStopCat('all')">Все</button><button class="${stopCat=='off'?'on':''} offc" onclick="setStopCat('off')">Закончилось${off?' · '+off:''}</button>${cats.map(c=>`<button class="${stopCat==c?'on':''}" onclick="setStopCat('${esc(c)}')">${esc(c)}</button>`).join('')}</div>
+  <div id="srows">${stopRows()}</div>
+  <p class="mu" style="margin-top:12px">Нажмите на позицию: она уйдёт в стоп-лист и пропадёт для гостей. Нажмите ещё раз, чтобы вернуть.</p>`;
+}
+function setStopCat(c){stopCat=c;paint()}
+/* Цены: правки копятся как черновик и вступают в силу только после проверки списка и подтверждения */
+let pdr={},prCat='all';
+const pk=(id,vi)=>id+':'+vi;
+const pVal=(i,vi)=>{const d=pdr[pk(i.id,vi)];return d!=null?d:i.vs[vi].p};
+function priceView(){
+  const cats=itemsCats();
+  return `<div id="pbar">${pBar()}</div><input class="sq" type="search" id="sq" placeholder="Найти позицию" autocomplete="off" value="${esc(stopQ)}" oninput="stopQ=this.value;$('#prows').innerHTML=priceRows()">
+  <div class="fchips"><button class="${prCat=='all'?'on':''}" onclick="prCat='all';paint()">Все</button>${cats.map(c=>`<button class="${prCat==c?'on':''}" onclick="prCat='${esc(c)}';paint()">${esc(c)}</button>`).join('')}</div>
+  <div id="prows">${priceRows()}</div>`;
+}
+function priceRows(){
+  const q=stopQ.trim().toLowerCase();
+  return S.groups.map(g=>{
+    const cs=itemsCats().filter(c=>S.cats.find(x=>x.n==c).g==g&&(prCat=='all'||prCat==c));
+    return cs.map(c=>{const its=shown().filter(i=>i.c==c&&(!q||i.n.toLowerCase().includes(q)));if(!its.length)return '';
+      return `<div class="sh"><span>${esc(c)}</span></div><div class="card w" style="padding:6px 14px;overflow:hidden">${its.map(i=>i.vs.map((v,vi)=>{const ch=pdr[pk(i.id,vi)]!=null;
+        return `<div class="prr${ch?' chg':''}"><div class="prn"><b>${esc(i.n)}</b>${v.l?`<small>${esc(v.l)}</small>`:''}${ch?`<small class="was">было ${v.p} ₽</small>`:''}</div>
+        <div class="prs"><button ${me.price?'':'disabled'} onclick="pStep(${i.id},${vi},-10)" aria-label="Минус 10">−</button><input type="number" inputmode="numeric" min="0" value="${pVal(i,vi)}" ${me.price?'':'disabled'} onchange="pEdit(${i.id},${vi},this.value)"><button ${me.price?'':'disabled'} onclick="pStep(${i.id},${vi},10)" aria-label="Плюс 10">+</button></div></div>`}).join('')).join('')}</div>`}).join('');
+  }).join('')||'<div class="card mu" style="text-align:center;padding:30px">Ничего не найдено.</div>';
+}
+function pList(){const o=[];S.items.forEach(i=>i.vs.forEach((v,vi)=>{const n=pdr[pk(i.id,vi)];if(n!=null&&n!==v.p)o.push({id:i.id,vi,n:i.n+(v.l?' '+v.l:''),old:v.p,nw:n})}));return o}
+function pBar(){const n=pList().length;return n?`<div class="pbar"><span><b>Изменено цен: ${n}</b><small>Пока не подтверждено, цены у гостей прежние</small></span><button class="btn sm o" onclick="pReset()">Сбросить</button><button class="btn sm" onclick="pReview()">Проверить и подтвердить</button></div>`:''}
+function pSet(id,vi,v){
+  const i=S.items.find(i=>i.id==id),cur=i&&i.vs[vi];if(!cur)return;
+  if(!(v>=0)||v>99999){toast('Введите корректную цену');return false}
+  if(v===cur.p)delete pdr[pk(id,vi)];else pdr[pk(id,vi)]=v;return true;
+}
+function pEdit(id,vi,val){if(!refresh()||!me.price)return;pSet(id,vi,Math.round(+val));$('#prows').innerHTML=priceRows();$('#pbar').innerHTML=pBar()}
+function pStep(id,vi,d){if(!refresh()||!me.price)return;const i=S.items.find(i=>i.id==id);if(!i)return;pSet(id,vi,Math.max(0,pVal(i,vi)+d));$('#prows').innerHTML=priceRows();$('#pbar').innerHTML=pBar()}
+function pReset(){if(!confirm('Сбросить все несохранённые изменения цен?'))return;pdr={};paint()}
+function pReview(){
+  if(!refresh()||!me.price)return;const ch=pList();if(!ch.length)return;
+  pzShell(`<h3>Проверьте изменение цен</h3><p class="mu" style="margin-bottom:10px">Будут изменены цены (${ch.length}). Гости увидят новые цены сразу.</p>
+  <div class="pchg">${ch.map(c=>{const pc=c.old?Math.round((c.nw-c.old)/c.old*100):100;return `<div class="pc${Math.abs(pc)>=50?' warn':''}"><span>${esc(c.n)}</span><b>${c.old} → ${c.nw} ₽<small>${pc>0?'+':''}${pc}%</small></b></div>`}).join('')}</div>
+  ${ch.some(c=>c.old&&Math.abs(c.nw-c.old)/c.old>=.5)?'<div class="warnb" style="margin-top:10px">Есть изменение больше чем на 50%. Проверьте, нет ли лишней цифры.</div>':''}
+  <button class="btn ok full" style="margin-top:12px" onclick="pApply()">Да, изменить цены</button><button class="btn o full" style="margin-top:8px" onclick="closePz()">Назад, проверить ещё</button>`);
+}
+function pApply(){
+  if(!refresh()||!me.price)return closePz();
+  const ch=pList();if(!ch.length)return closePz();
+  shopMut(x=>{ch.forEach(c=>{const it=x.items.find(i=>i.id==c.id),vv=it&&it.vs[c.vi];if(vv&&vv.p===c.old){logAct(x,me.name,`Цена «${c.n}»: ${c.old} → ${c.nw} ₽`);vv.p=c.nw}})});
+  pdr={};closePz();toast('Цены обновлены: '+ch.length);touch();paint();
+}
+function togCat(c){
+  if(!refresh()||!me.stop)return;
+  const its=S.items.filter(i=>i.c==c),anyOn=its.some(i=>i.on);
+  if(anyOn&&!confirm('Убрать весь раздел «'+c+'» из наличия?'))return;
+  shopMut(x=>{x.items.forEach(i=>{if(i.c==c)i.on=anyOn?0:1});logAct(x,me.name,`Раздел «${c}»: ${anyOn?'всё в стоп-листе':'всё снова в наличии'}`)});touch();paint();
+}
+function tog(id){if(!refresh()||!me.stop)return;let on;shopMut(x=>{const i=x.items.find(i=>i.id==id);i.on=i.on?0:1;on=i.on;logAct(x,me.name,`«${i.n}»: ${i.on?'снова в наличии':'в стоп-листе'}`)});const it=S.items.find(i=>i.id==id);toast(`«${it?it.n:''}»: ${on?'в наличии':'в стоп-листе'}`);touch();paint()}
+function ordersView(live,all,done){
+  return `<div class="cols ordv"><div>
+    <div class="map">${mapSvg()}<div class="legend"><span><i style="background:#eeded3"></i>новый</span><span><i style="background:#eee9d9"></i>готовится</span><span><i style="background:#e4e2d0"></i>готов</span><span><i style="background:#fdf7e8"></i>свободен</span></div></div>
+    ${shown().some(i=>!i.on)?`<button class="card w stopnote" onclick="tabNow='stop';stopCat='off';paint();scrollTo(0,0)"><b>Сейчас в стоп-листе: ${shown().filter(i=>!i.on).length}</b><span class="mu">Открыть список</span></button>`:''}
+  </div><div>
+    ${lateList().length?`<div class="card" style="background:#eeded3;color:#660119;margin-bottom:10px"><b>⏰ Не взято в работу более ${LATE_MIN} минут</b><br>${lateList().map(o=>`<button class="btn sm" style="margin:6px 6px 0 0" onclick="openO(${o.id});scrollTo(0,0)">№${ono(o)} · ${Math.floor((Date.now()-o.t)/60000)} мин</button>`).join('')}</div>`:''}
+    <div class="row" style="border:0;padding-top:0"><h2 style="margin:0">Заказы${selTable?' · стол '+selTable:''}</h2>${selTable?`<button class="btn sm o" onclick="selTable=null;paint()">Показать все</button>`:''}</div>
+    ${live.length?live.map(ordCard).join(''):`<div class="card mu" style="text-align:center;padding:36px">${selTable?'За этим столом сейчас нет заказов.':'Новых заказов нет. Они появятся здесь сразу после оформления гостем.'}</div>`}
+    ${done.length?`<button class="btn o full" onclick="showDone=!showDone;paint()">${showDone?'Скрыть':'Показать'} выданные (${done.length})</button>${showDone?done.map(doneCard).join(''):''}`:''}
+  </div></div>`;
+}
+function setTab(t){tabNow=t;stopQ='';if(t!='stop')stopCat='all';paint();scrollTo(0,0)}
+function paint(){
+  if(!me)return;
+  if(!refresh())return;
+  if(tabNow=='price'&&!me.price)tabNow='orders';
+  const y=scrollY;
+  let live=S.orders.filter(o=>o.st<3).sort((a,b)=>a.st==b.st?a.t-b.t:a.st-b.st);
+  const all=live.length;
+  if(selTable)live=live.filter(o=>o.table==selTable);
+  const done=S.orders.filter(o=>o.st>=3).slice(-6).reverse();
+  const off=shown().filter(i=>!i.on).length,P=S.pause;
+  root.innerHTML=`<div class="wrap">
+  <div class="top"><div class="logo"><img class="lg" src="../img/logo.svg" alt="Loco"><small>смена · ${esc(me.name)}, ${esc(me.role)}</small></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="chip">${all} в работе</span><button class="btn o sm" onclick="logout()">Выйти</button></div></div>
+  ${pushBar()}
+  ${P?`<div class="pausebar"><div><b>Приём заказов приостановлен</b><span>${esc(P.by)}, с ${hm(P.t)} · ${esc(P.reason)}</span></div>${me.pause?`<button class="btn sm" onclick="openResume()">Возобновить</button>`:''}</div>`:''}
+  <div class="tabsw"><button class="${tabNow=='orders'?'on':''}" onclick="setTab('orders')">Заказы${all?`<i class="cnt">${all}</i>`:''}</button><button class="${tabNow=='stop'?'on':''}" onclick="setTab('stop')">Стоп-лист${off?`<i class="cnt r">${off}</i>`:''}</button>${me.price?`<button class="${tabNow=='price'?'on':''}" onclick="setTab('price')">Цены</button>`:''}</div>
+  ${tabNow=='stop'?stopView():tabNow=='price'?priceView():ordersView(live,all,done)}
+  ${me.pause&&!P?`<button class="emerg" onclick="openPause()">Экстренно приостановить приём заказов</button>`:''}</div>
+  ${me.bonus?`<div class="scanbar"><button class="scanbtn" onclick="openScan()" aria-label="Сканировать QR-код гостя"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="3" height="3"/><rect x="13" y="8" width="3" height="3"/><rect x="8" y="13" width="3" height="3"/><path d="M13 13h3v3"/></svg>Сканировать QR</button></div>`:''}`;
+  scrollTo(0,y);
+}
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2000)}
+/* сигнал нового заказа: мягкий мелодичный перезвон (~2 с), один раз */
+let actx=null;
+function audio(){try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();if(actx.state=='suspended')actx.resume();return actx}catch(e){return null}}
+['pointerdown','touchstart','keydown'].forEach(ev=>addEventListener(ev,()=>audio(),{passive:true}));   // браузер разрешает звук только после касания экрана
+function beep(){
+  const c=audio();if(!c)return;
+  const out=c.createGain();out.gain.value=.5;
+  const dl=c.createDelay(),fb=c.createGain(),wet=c.createGain();dl.delayTime.value=.23;fb.gain.value=.38;wet.gain.value=.35;   // лёгкое эхо
+  out.connect(c.destination);out.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(wet);wet.connect(c.destination);
+  const notes=[[659.25,0],[783.99,.2],[987.77,.4],[1318.51,.65],[987.77,1.0],[1174.66,1.2],[1567.98,1.45]];   // E5 G5 B5 E6 · B5 D6 G6
+  [0].forEach(off=>notes.forEach(([f,t],i)=>{
+    const t0=c.currentTime+off+t+.02,long=i==3||i==6,dur=long?1.1:.5;
+    [[f,.55],[f*2,.18],[f*3,.07]].forEach(([fr,v])=>{   // основной тон и обертоны: звук как у колокольчика
+      const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=fr;
+      g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(v,t0+.015);g.gain.exponentialRampToValueAtTime(.001,t0+dur);
+      o.connect(g);g.connect(out);o.start(t0);o.stop(t0+dur+.05)});
+  }));
+  try{navigator.vibrate&&navigator.vibrate([300,120,300,120,600])}catch(e){}
+}
+/* push о новых заказах на это устройство (работает и при закрытом приложении; на iPhone — из иконки на экране «Домой») */
+let pushSt='';
+const urlB64=b=>{const p='='.repeat((4-b.length%4)%4),r=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+/* в приложении Android уведомления идут через RuStore Push (плагин BzPush оболочки) */
+async function pushCheck(){
+  if(!('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window)){pushSt='unsupported';return}
+  if(Notification.permission=='denied'){pushSt='denied';return}
+  if(Notification.permission!='granted'){pushSt='off';return}
+  try{const reg=await navigator.serviceWorker.register('../sw.js'),sub=await reg.pushManager.getSubscription();
+    if(sub){await sapi('staff/push/subscribe',sub.toJSON()).catch(()=>{});pushSt='on'}else pushSt='off'}catch(e){pushSt='off'}
+}
+async function pushOn(){
+  try{
+    const perm=await Notification.requestPermission();if(perm!='granted'){pushSt=perm=='denied'?'denied':'off';return paint()}
+    const reg=await navigator.serviceWorker.register('../sw.js');await navigator.serviceWorker.ready;
+    const key=(await (await fetch(API+'push/key')).json()).key;let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(key)});
+    await sapi('staff/push/subscribe',sub.toJSON());pushSt='on';toast('Уведомления о заказах включены');beep();
+  }catch(e){toast('Не удалось включить уведомления')}
+  paint();
+}
+function pushBar(){
+  if(window.LocoDemo)return '';   // в демо push недоступен
+  if(!srvTok()||pushSt==''||pushSt=='on')return '';
+  if(pushSt=='unsupported')return `<div class="warnb" style="margin:0 0 12px">Push-уведомления о заказах здесь недоступны. На iPhone добавьте панель на экран «Домой» (Поделиться → На экран «Домой») и откройте её оттуда.</div>`;
+  if(pushSt=='denied')return `<div class="warnb" style="margin:0 0 12px">Уведомления запрещены в настройках браузера. Разрешите их для этого сайта, чтобы получать push о новых заказах.</div>`;
+  return `<div class="pausebar" style="background:#eee9d9;color:#660119"><div><b>Включите уведомления о заказах</b><span>Придёт push со звуком, даже если приложение закрыто</span></div><button class="btn sm" onclick="pushOn()">Включить</button></div>`;
+}
+const typing=()=>['INPUT','SELECT','TEXTAREA'].includes(document.activeElement&&document.activeElement.tagName);
+function start(){pushCheck().then(()=>{if(me)paint()});paint();shopPull().then(()=>{S=loadShop();paint()});pausePull().then(()=>{S=loadShop();paint()});pullOrders().then(()=>{S=loadShop();lastCount=S.orders.length;paint()});lastCount=S.orders.length;shopMut(x=>{x.live=Date.now()})}
+/* живое обновление: заказы от гостей, сигнал о новом заказе, «пульс» для приложения гостя */
+setInterval(async()=>{
+  if(!me)return;
+  const s=session();if(!s){logout();return}
+  shopMut(x=>{x.live=Date.now()});
+  try{setMe((await sapi('staff/me',{})).staff)}catch(e){if(e.status==401){srvExpired();return}}
+  const before=lastCount;await pullOrders();await pausePull();await shopPull();S=loadShop();
+  if(before>=0&&S.orders.length>before){beep();toast('Новый заказ')}
+  lastCount=S.orders.length;
+  if(!typing())paint();
+},4000);
+addEventListener('storage',e=>{if(me&&e.key==SHOP_KEY&&!typing()){const b=lastCount;S=loadShop();if(b>=0&&S.orders.length>b){beep();toast('Новый заказ')}lastCount=S.orders.length;paint()}});
+['click','keydown'].forEach(ev=>addEventListener(ev,()=>touch(),{passive:true}));
+(async()=>{
+  {
+    const s=session();
+    if(s&&srvTok()){
+      try{setMe((await sapi('staff/me',{})).staff);start();return}
+      catch(e){if(e.offline&&s.me){setMe(s.me);start();return}logout();return}
+    }
+    loginView();
+    setInterval(()=>{if(!me&&lockLeft('staff')>0&&!typing())loginView()},1000);
+    return;
+  }
+})();
+</script>
+</body>
+</html>

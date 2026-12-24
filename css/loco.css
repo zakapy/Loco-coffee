@@ -1,0 +1,113 @@
+/* Оформление Loco: «винтажная газета». Только три цвета бренда и их полутона:
+   крем #fdf7e8, бордо #660119, олива #43472e. Подключается после стилей страницы. */
+:root{--cream:#fdf7e8;--wine:#660119;--olive:#43472e;--ink:#43472e;--mu:#43472ec4;--tile:#eee9d9;--ln:#43472e33;--rule:3px double #43472e}
+body{font-variant-numeric:lining-nums tabular-nums}
+h1,h2,h3,.h1,.h2,.ttl,.gh,.stat,.big,.bal,.logo{font-family:var(--disp);font-variant-numeric:lining-nums}
+::selection{background:#660119;color:#fdf7e8}
+
+/* ---------- общее: прямые углы и печатные рамки ---------- */
+.pill,.btn,.opt,.ch,.cat,.seg,.seg button,.chip,.bc-go,.ob button{border-radius:5px!important}
+.pill,.btn{font-family:var(--disp);font-weight:700;letter-spacing:.03em}
+.pill.w,#shell .pill:not(.o),.btn:not(.o):not(.red){box-shadow:3px 3px 0 #43472e55}
+.pill:active,.btn:active{transform:translate(2px,2px);box-shadow:none}
+input[type=text],input[type=tel],input[type=email],input[type=date],input[type=number],input[type=password],input[type=search],input[type=time],select,textarea{border-radius:5px!important}
+
+/* ---------- гостевое приложение ---------- */
+@media(min-width:700px){body:has(#shell){background:#43472e}#shell{border-radius:18px;box-shadow:0 0 0 6px #fdf7e8,0 0 0 7px #660119,0 30px 80px #0008}}
+#shell .bar{border-bottom:var(--rule);padding-bottom:12px;margin-bottom:12px}
+#shell .dark .bar,.scr.dark .bar{border-color:#fdf7e855}
+.logo .lg{height:34px;width:auto;display:block}
+.dateline{display:flex;align-items:center;gap:10px;font-style:italic;font-size:13px;color:var(--mu);margin:-4px 0 14px}
+.dateline:before,.dateline:after{content:"";flex:1;border-top:1px solid var(--ln)}
+.h2,.gh{text-transform:none;font-weight:900;letter-spacing:0}
+.gh{display:flex;align-items:center;gap:12px}
+.gh:after{content:"";flex:1;border-top:var(--rule);opacity:.6}
+.h2{border-bottom:1px solid var(--ln);padding-bottom:10px}
+.ttl{text-transform:none;font-weight:900;font-style:italic;letter-spacing:0}
+.lab,.field label,label.l{font-family:var(--disp);letter-spacing:.12em}
+.lab{border-bottom:1px solid var(--ln);padding-bottom:6px;margin-left:0;margin-right:0}
+
+/* разделы меню — как рубрики газеты */
+.seg{background:none;border:1px solid var(--olive);padding:3px}
+.seg button{font-family:var(--disp)}
+.cats{gap:18px;border-bottom:1px solid var(--ln)}
+.cat,.cat.on{background:none;color:var(--ink);padding:8px 0 10px;border-radius:0!important;font-family:var(--disp);font-style:italic;border-bottom:3px solid transparent}
+.cat.on{color:var(--wine);border-bottom-color:var(--wine);font-weight:700}
+
+/* позиции меню — строками прейскуранта: фото в рамке, отточие до цены */
+#shell .grid{grid-template-columns:1fr;gap:0}
+.grid>.cd{display:grid;grid-template-columns:86px minmax(0,1fr);grid-template-rows:1fr auto;column-gap:14px;padding:13px 0;border-bottom:1px dashed #43472e55}
+.grid>.cd>button.cd{display:contents}
+.grid>.cd .im{grid-column:1;grid-row:1/span 2;aspect-ratio:1;border-radius:4px;border:1px solid var(--olive);padding:3px;background:var(--cream)}
+.grid>.cd .im img{border-radius:2px}
+.grid>.cd .nm{grid-column:2;grid-row:1;align-self:end;margin:0;font-family:var(--disp);font-weight:700;font-size:18px;text-align:left;cursor:pointer}
+.grid>.cd .rw{grid-column:2;grid-row:2;gap:10px;margin-top:8px}
+.grid>.cd .rw:before{content:"";order:1;flex:1;border-bottom:2px dotted #43472e66;align-self:center;margin-top:8px}
+.grid>.cd .pr{order:2;font-family:var(--disp);font-size:18px;color:var(--wine);white-space:nowrap}
+.grid>.cd .pl{order:3;margin:0;border-radius:4px;background:var(--wine);color:var(--cream);border:0}
+
+/* баннер — афиша в рамке */
+.ban{border-radius:6px;background:var(--wine);box-shadow:inset 0 0 0 6px var(--wine),inset 0 0 0 7px #fdf7e8aa}
+.ban h3{font-weight:900;font-style:italic;text-transform:none;font-size:27px}
+.bn{border-radius:6px}.hb-join.bn{border-radius:6px 6px 0 0}
+.ban .art img{border-radius:4px;transform:rotate(4deg)}
+.ban .go{width:44px;height:44px;border-radius:4px}
+
+/* бонусная карта и плашки — как талоны */
+.bc{border:1px dashed var(--olive);border-radius:6px}
+.bc-join{border-radius:0 0 6px 6px}
+.bc-float{border-radius:6px;background:var(--cream)}
+.bc .st,.faq .fh i{border-radius:4px}
+.card{border-radius:8px;background:var(--wine);box-shadow:inset 0 0 0 5px var(--wine),inset 0 0 0 6px #fdf7e877}
+#shell .card:before,#shell .card:after{display:none}
+.box,.hint,.kn,.faq details,.bonus,.strip{border-radius:6px}
+.box{background:none;border:1px solid var(--ln)}
+.strip{box-shadow:3px 3px 0 #43472e55}
+.sheet>div{border-radius:10px 10px 0 0;border-top:var(--rule)}
+.toast,.nb{border-radius:6px}
+.ln .th,.ln .th img{border-radius:4px}
+.himg{margin:0;border:1px solid #fdf7e866;padding:5px;-webkit-mask-image:none;mask-image:none;height:min(70vw,300px)}
+.oimg{border-radius:6px;transform:rotate(-2deg)}
+
+.tabs{background:var(--olive);border-top:0;box-shadow:inset 0 3px 0 var(--olive),inset 0 4px 0 #fdf7e866}
+.tabs button,.tabs button.on{color:#fdf7e8;font-family:var(--disp)}
+.tabs button{opacity:.68}.tabs button.on{opacity:1;font-weight:700}
+.tabs button.on svg{fill:#fdf7e8}
+.tabs .bd{background:var(--wine);border:1px solid #fdf7e8}
+
+/* «повторить заказ» */
+.again{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--cream);border:1px solid var(--olive);border-radius:6px;padding:12px 14px;margin:0 0 16px;box-shadow:3px 3px 0 #43472e55;color:var(--ink)}
+.again div{flex:1;min-width:0}
+.again b{display:block;font-family:var(--disp);font-weight:700;font-size:17px}
+.again span{display:block;font-size:13px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.again em{flex:none;font-style:normal;font-family:var(--disp);font-weight:700;background:var(--wine);color:var(--cream);border-radius:4px;padding:10px 12px;white-space:nowrap}
+
+/* заставка */
+.splash,#shell .splash{background:var(--olive);animation:fade .3s ease}
+.sp-art{position:absolute;inset:14px;border:1px solid #fdf7e8aa;outline:var(--rule);outline-color:#fdf7e8aa;outline-offset:-9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:var(--cream);padding-bottom:90px}
+.sp-art img,.splash .sp-art img{position:static;width:min(74%,320px);height:auto;transform:none}
+.sp-art i{font-family:var(--disp);font-size:20px;letter-spacing:.06em}
+
+/* QR-коды: тёмный рисунок на креме, чтобы сканировались */
+.qr,.qrbig,#offqr .oq{background:#fdf7e8!important}
+.qr svg rect,.qrbig svg rect,#offqr .oq svg rect,.qrbox svg rect{fill:#fdf7e8}
+.qr svg path,.qrbig svg path,#offqr .oq svg path,.qrbox svg path{fill:#43472e}
+
+/* ---------- панели баристы и владельца ---------- */
+.top{border-bottom:var(--rule);padding-bottom:14px}
+.top .logo .lg{height:44px}
+.logo small{font-style:italic;letter-spacing:.08em}
+.wrap .card,.login .box .card{background:var(--cream);color:var(--ink);box-shadow:none;border:1px solid var(--ln);border-radius:8px}
+.wrap .card.w{border-color:#43472e55}
+.wrap h2{text-transform:none;font-weight:900}
+.login .box{border-radius:10px}
+.login .logoimg{margin:0 auto 14px;height:auto;width:200px}
+
+/* ---------- ярлычок демо-версии ---------- */
+#lc-demo{position:fixed;right:0;top:40%;z-index:9999;font:14px/1.45 "PT Serif",Georgia,serif;color:#43472e}
+#lc-demo .t{position:absolute;right:0;top:0;transform:rotate(-90deg) translateY(-100%);transform-origin:100% 0;background:#660119;color:#fdf7e8;border:1px solid #fdf7e8;border-bottom:0;border-radius:6px 6px 0 0;padding:3px 12px;font:inherit;letter-spacing:.1em;cursor:pointer;margin-top:0}
+#lc-demo .p{position:absolute;right:32px;top:-90px;width:250px;background:#fdf7e8;border:1px solid #43472e;box-shadow:4px 4px 0 #43472e88;border-radius:6px;padding:14px}
+#lc-demo .p[hidden]{display:none}
+#lc-demo b{font-weight:700}#lc-demo a{display:block;color:#660119;font-weight:700;padding:5px 0;border-bottom:1px dotted #43472e66}
+#lc-demo p{margin:8px 0;font-size:12.5px}#lc-demo code{font-size:12px}
+#lc-demo .r{width:100%;border:1px solid #660119;background:none;color:#660119;border-radius:5px;padding:7px;font:inherit;cursor:pointer}

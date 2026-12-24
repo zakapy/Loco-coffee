@@ -1,0 +1,1399 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" type="image/png" href="../img/icon-192.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<title>Loco — управление</title>
+<link rel="stylesheet" href="../css/panel.css">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="../css/loco.css">
+</head>
+<body>
+<div id="root"></div>
+<script src="../js/config.js"></script>
+<script src="../demo/runtime.js"></script>
+<script src="../lib/qrcode.js"></script>
+<script src="../js/core.js"></script>
+<script>
+const SESSION='lc_admin_session',IDLE=30*24*3600e3,ISSUER='Loco';
+let S=loadShop(),authed=false,tabNow='home',period='all',flow={step:'login',err:'',busy:false,setup:null,pending:null,tries:0,codes:null,resetAsk:false};
+const $=s=>document.querySelector(s),root=$('#root');
+const imgSrc=u=>!u?'':(/^(data:|https?:|\/)/.test(u)?u:'../'+u);
+let toast=t=>{const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2200)};
+const typing=()=>['INPUT','SELECT','TEXTAREA'].includes(document.activeElement&&document.activeElement.tagName);
+const SRVK='lc_admin_srv',SRV_MODE=!window.LC_DEMO;
+const srvTok=()=>{try{return localStorage.getItem(SRVK)}catch(e){return null}};
+const session=()=>{try{const s=JSON.parse(localStorage.getItem(SESSION));if(s&&Date.now()-s.t<IDLE&&(!SRV_MODE||srvTok()))return s}catch(e){}return null};
+const touch=()=>{const s=session();if(s){s.t=Date.now();try{localStorage.setItem(SESSION,JSON.stringify(s))}catch(e){}}};
+function logout(){try{localStorage.removeItem('lc_adm_view');if(srvTok())srvCall('staff/logout',{}).catch(()=>{});localStorage.removeItem(SESSION);localStorage.removeItem(SRVK)}catch(e){};authed=false;flow={step:'login',err:'',busy:false,setup:null,pending:null,tries:0,codes:null,resetAsk:false};render()}
+/* черновик меню: правки на вкладке «Меню» не публикуются сразу, а ждут подтверждения */
+let OPS=[],NOSTG=0,stgAt=0;
+const syncS=()=>{S=loadShop();OPS.forEach(o=>draftApply(o))};
+function draftApply(fn){const sv=window.srvLog,lg=S.log;window.srvLog=()=>{};try{fn(S)}catch(e){}finally{window.srvLog=sv;S.log=lg}}
+const mut=fn=>{
+  if(tabNow=='menu'&&!NOSTG&&authed){OPS.push(fn);draftApply(fn);stgAt=Date.now();return}
+  const r=shopMut(fn);syncS();return r};
+const _toast=toast;
+toast=t=>_toast(Date.now()-stgAt<400&&!/^(Введите|Нужн|Не )/.test(t)?'Правка добавлена. Подтвердите её вверху':t);
+
+/* ---------- вход и первичная настройка ---------- */
+function loginShell(inner){root.innerHTML=`<div class="login"><div class="box"><img class="logoimg" src="../img/logo.svg" alt="Loco">${inner}</div></div>`}
+function srvLoginView(err,busy){
+  loginShell(`<form onsubmit="return srvEnter(event)"><h1>Вход для владельца</h1><p class="mu" style="margin-bottom:16px">Введите логин и пароль владельца. Вход запоминается на этом устройстве, пока вы сами не выйдете.</p>
+  <input type="text" id="ol" autocomplete="username" placeholder="Логин" autocapitalize="off" required>
+  <input type="password" id="op" autocomplete="current-password" placeholder="Пароль" required>
+  ${err?`<div class="err">${esc(err)}</div>`:''}<button class="btn full" ${busy?'disabled':''}>${busy?'Проверяем…':'Войти'}</button></form>`);
+}
+async function srvDone(j){
+  if(j.staff.role!='Владелец'){srvCall('staff/logout',{},j.token).catch(()=>{});return srvLoginView('Нужна учётная запись владельца')}
+  localStorage.setItem(SRVK,j.token);localStorage.setItem(SESSION,JSON.stringify({t:Date.now()}));
+  await shopPull(true);syncS();authed=true;tabNow='home';tfLoad();render();
+}
+async function srvEnter(e){
+  e.preventDefault();const l=$('#ol').value.trim(),p=$('#op').value;srvLoginView('',true);
+  try{
+    const j=await srvCall('staff/login',{login:l,password:p},'');
+    if(j.need2fa)return twoView(j.ticket);
+    await srvDone(j);
+  }catch(x){if(x.code=='setup'){osState=true;return ownerSetupView(),false}srvLoginView(x.message=='Failed to fetch'?'Нет связи с сервером':x.message)}
+  return false;
+}
+function twoView(ticket,err,busy){
+  loginShell(`<form onsubmit="return srvCode(event,'${ticket}')"><h1>Код подтверждения</h1><p class="mu" style="margin-bottom:16px">Введите 6-значный код из приложения-аутентификатора. Если телефона нет под рукой, подойдёт резервный код из 8 цифр.</p>
+  <input type="text" id="oc" class="code6" inputmode="numeric" maxlength="9" autocomplete="one-time-code" placeholder="000000" required autofocus>
+  ${err?`<div class="err">${esc(err)}</div>`:''}<button class="btn full" ${busy?'disabled':''}>${busy?'Проверяем…':'Войти'}</button>
+  <p class="mu" style="margin-top:14px"><a href="#" style="color:inherit" onclick="srvLoginView();return false">Назад</a></p></form>`);
+  const c=$('#oc');if(c)c.focus();
+}
+async function srvCode(e,ticket){
+  e.preventDefault();const code=$('#oc').value.trim();twoView(ticket,'',true);
+  try{await srvDone(await srvCall('staff/login/2fa',{ticket,code},''))}
+  catch(x){if(x.message.startsWith('Время ожидания'))return srvLoginView(x.message);twoView(ticket,x.message)}
+  return false;
+}
+/* регистрация владельца после сброса доступа (его запускают на сервере командой owner-reset): логин и пароль → 2FA → секретное слово */
+let osState=null;const os={step:1,err:'',busy:false,ticket:'',secret:'',login:'',codes:null,res:null};
+function srvStart(){
+  if(osState===true)return ownerSetupView();
+  srvLoginView();
+  if(osState===null)srvCall('owner/setup/state',{},'').then(j=>{osState=!!j.setup;if(osState&&!authed)ownerSetupView()}).catch(()=>{});
+}
+function ownerSetupView(){
+  const err=os.err?`<div class="err">${esc(os.err)}</div>`:'',btn=t=>`<button class="btn full" ${os.busy?'disabled':''}>${os.busy?'Проверяем…':t}</button>`;
+  if(os.step==1)return loginShell(`<form onsubmit="return osBegin(event)"><h1>Регистрация владельца</h1><p class="mu" style="margin-bottom:16px">Придумайте логин и пароль. Дальше подключим код из приложения и подтвердим регистрацию секретным словом.</p>
+  <input type="text" id="osl" autocomplete="username" placeholder="Логин" autocapitalize="off" required>
+  <input type="password" id="osp" autocomplete="new-password" placeholder="Пароль, не короче 10 символов" required>
+  <input type="password" id="osp2" autocomplete="new-password" placeholder="Повторите пароль" required>${err}${btn('Продолжить')}</form>`);
+  if(os.step==2){
+    const uri=otpUri(os.login,os.secret,ISSUER);
+    return loginShell(`<form onsubmit="return osVerify(event)"><h1>Подключите 2FA</h1>
+    <p class="mu">1. Откройте Google Authenticator (или другое приложение для кодов). 2. Нажмите «+», затем «Сканировать QR-код».</p>
+    <div class="qrbox">${qrSvgOf(uri,5)}</div>
+    <p class="mu">Если сканировать нельзя, введите ключ вручную:</p><div class="secret">${os.secret.match(/.{1,4}/g).join(' ')}</div>
+    <label class="l" style="color:#fdf7e8bb">Код из приложения</label><input type="text" id="osc" class="code6" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>${err}${btn('Продолжить')}</form>`);
+  }
+  if(os.step==3)return loginShell(`<form onsubmit="return osFinish(event)"><h1>Секретное слово</h1><p class="mu" style="margin-bottom:16px">Для подтверждения регистрации введите секретное слово. Без него регистрация не завершится.</p>
+  <input type="password" id="osw" autocomplete="off" autocapitalize="off" placeholder="Секретное слово" required>${err}${btn('Завершить регистрацию')}</form>`);
+  return loginShell(`<h1>Резервные коды</h1><p class="mu">Сохраните их в надёжном месте. Каждый код подходит один раз, если не будет доступа к телефону. Больше они показаны не будут.</p>
+  <div class="codes">${os.codes.map(c=>`<span>${c}</span>`).join('')}</div><button class="btn full" onclick="osEnter()">Я сохранил коды, войти</button>`);
+}
+async function osBegin(e){
+  e.preventDefault();if(os.busy)return false;
+  const l=$('#osl').value.trim(),p=$('#osp').value,p2=$('#osp2').value;os.err='';
+  if(p!==p2){os.err='Пароли не совпадают';return ownerSetupView(),false}
+  os.busy=true;ownerSetupView();
+  try{const j=await srvCall('owner/setup/begin',{login:l,password:p,password2:p2},'');os.ticket=j.ticket;os.secret=j.secret;os.login=j.login;os.step=2}
+  catch(x){os.err=x.message=='Failed to fetch'?'Нет связи с сервером':x.message;if(x.status==403){osState=false;os.busy=false;return srvLoginView(),false}}
+  os.busy=false;ownerSetupView();return false;
+}
+async function osVerify(e){
+  e.preventDefault();if(os.busy)return false;
+  const code=$('#osc').value.trim();os.err='';os.busy=true;ownerSetupView();
+  try{await srvCall('owner/setup/verify',{ticket:os.ticket,code},'');os.step=3}
+  catch(x){os.err=x.message;if(x.code=='ticket'){os.step=1}}
+  os.busy=false;ownerSetupView();return false;
+}
+async function osFinish(e){
+  e.preventDefault();if(os.busy)return false;
+  const word=$('#osw').value;os.err='';os.busy=true;ownerSetupView();
+  try{const j=await srvCall('owner/setup/finish',{ticket:os.ticket,word},'');os.res=j;os.codes=j.codes;os.step=4}
+  catch(x){os.err=x.message;if(x.code=='ticket')os.step=1;else if(x.code=='nocode')os.step=2}
+  os.busy=false;ownerSetupView();return false;
+}
+function osEnter(){const j=os.res;osState=false;os.res=null;os.codes=null;os.step=1;srvDone(j)}
+/* двухфакторная защита: настройка во вкладке «Безопасность» */
+let tf={st:null,setup:null,codes:null,err:'',busy:false};
+async function tfLoad(){try{tf.st=await srvCall('admin/2fa/status')}catch(e){}if(authed&&['home','sec'].includes(tabNow)&&!typing())panel()}
+async function tfStart(){tf.err='';try{tf.setup=await srvCall('admin/2fa/setup')}catch(e){tf.err=e.message}panel()}
+async function tfOn(){
+  const code=$('#tfc').value.trim();tf.err='';
+  try{const j=await srvCall('admin/2fa/enable',{code});tf.codes=j.codes;tf.setup=null;await tfLoad();mut(x=>logAct(x,'Владелец','Включена двухфакторная защита'))}catch(e){tf.err=e.message}
+  panel();
+}
+async function tfOff(){
+  const code=$('#tfd').value.trim();tf.err='';
+  if(!code){tf.err='Введите код';return panel()}
+  if(!confirm('Отключить двухфакторную защиту? Вход будет только по паролю.'))return;
+  try{await srvCall('admin/2fa/disable',{code});tf.codes=null;mut(x=>logAct(x,'Владелец','Отключена двухфакторная защита'));await tfLoad();toast('Отключено')}catch(e){tf.err=e.message}
+  panel();
+}
+function tfCard(){
+  if(tf.st===null){tfLoad();return `<div class="card w"><p class="mu">Загружаем…</p></div>`}
+  const err=tf.err?`<p class="err">${esc(tf.err)}</p>`:'';
+  if(tf.codes)return `<div class="card w"><h3 style="margin-bottom:6px">Двухфакторная защита включена</h3><div class="okm">Сохраните резервные коды в надёжном месте. Каждый подходит один раз, если не будет доступа к телефону. Больше они показаны не будут.</div><div class="codes" style="color:var(--ink)">${tf.codes.map(c=>`<span style="background:var(--tile)">${c}</span>`).join('')}</div><button class="btn sm" onclick="tf.codes=null;panel()">Я сохранил коды</button></div>`;
+  if(tf.setup){
+    const uri=otpUri(tf.setup.login,tf.setup.secret,ISSUER);
+    return `<div class="card w"><h3 style="margin-bottom:6px">Подключите 2FA</h3>
+    <p class="mu">1. Откройте Google Authenticator или другое приложение для кодов. 2. Нажмите «+», затем «Сканировать QR-код».</p>
+    <div class="qrbox" style="background:#fdf7e8;display:inline-block;padding:6px;border-radius:12px">${qrSvgOf(uri,5)}</div>
+    <p class="mu" style="margin-top:8px">Если сканировать нельзя, введите ключ вручную:</p><div class="secret" style="font-family:monospace;letter-spacing:.1em;margin-bottom:10px">${tf.setup.secret.match(/.{1,4}/g).join(' ')}</div>
+    <input type="text" id="tfc" inputmode="numeric" maxlength="6" placeholder="Код из приложения" autocomplete="one-time-code">${err}
+    <div style="display:flex;gap:8px"><button class="btn sm" onclick="tfOn()">Подтвердить</button><button class="btn sm o" onclick="tf.setup=null;panel()">Отмена</button></div></div>`;
+  }
+  if(tf.st.enabled)return `<div class="card w"><h3 style="margin-bottom:6px">Двухфакторная защита</h3><div class="row"><span>Статус</span><span class="pill p2">включена</span></div><div class="row"><span>Резервных кодов осталось</span><b>${tf.st.backupLeft}</b></div>
+    <label class="l" style="margin-top:10px">Чтобы отключить, введите код из приложения</label><input type="text" id="tfd" inputmode="numeric" maxlength="9" placeholder="Код" autocomplete="one-time-code">${err}<button class="btn sm red" onclick="tfOff()">Отключить 2FA</button></div>`;
+  return `<div class="card w"><h3 style="margin-bottom:6px">Двухфакторная защита</h3><div class="row"><span>Статус</span><span class="pill p3">выключена</span></div><p class="mu" style="margin:8px 0 12px">Вход в админку будет требовать пароль и код из приложения на телефоне. Так доступ к данным кофейни не получат, даже если пароль узнают.</p>${err}<button class="btn sm" onclick="tfStart()">Включить 2FA</button></div>`;
+}
+function render(){
+  syncS();
+  if(authed)return panel();
+  if(SRV_MODE)return srvStart();
+  if(!window.crypto||!crypto.subtle)return loginShell('<h1>Нужно защищённое соединение</h1><p class="mu">Откройте страницу через https или localhost: без этого браузер не даёт проверить пароль и код.</p>');
+  if(!S.admin){
+    if(!flow.setup||flow.step=='login')flow.step='setup1';
+    return setupView();
+  }
+  loginView();
+}
+function setupView(){
+  if(flow.step=='setup1')return loginShell(`<form onsubmit="return setup1(event)"><h1>Первый запуск</h1><p class="mu" style="margin-bottom:16px">Создайте доступ владельца. Дальше вход будет по логину, паролю и коду из Google Authenticator.</p>
+  <input type="text" id="sl" autocomplete="username" placeholder="Логин владельца" autocapitalize="off" required>
+  <input type="password" id="sp" autocomplete="new-password" placeholder="Пароль, не короче 10 символов" required>
+  <input type="password" id="sp2" autocomplete="new-password" placeholder="Повторите пароль" required>
+  ${flow.err?`<div class="err">${flow.err}</div>`:''}<button class="btn full" ${flow.busy?'disabled':''}>Продолжить</button></form>`);
+  if(flow.step=='setup2'){
+    const uri=otpUri(flow.setup.login,flow.setup.secret,ISSUER);
+    return loginShell(`<form onsubmit="return setup2(event)"><h1>Подключите 2FA</h1>
+    <p class="mu">1. Откройте Google Authenticator (или другое приложение для кодов). 2. Нажмите «+», затем «Сканировать QR-код».</p>
+    <div class="qrbox">${qrSvgOf(uri,5)}</div>
+    <p class="mu">Если сканировать нельзя, введите ключ вручную:</p><div class="secret">${flow.setup.secret.match(/.{1,4}/g).join(' ')}</div>
+    <label class="l" style="color:#fdf7e8bb">Код из приложения</label><input type="text" id="sc" class="code6" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
+    ${flow.err?`<div class="err">${flow.err}</div>`:''}<button class="btn full" ${flow.busy?'disabled':''}>Подтвердить</button></form>`);
+  }
+  if(flow.step=='setup3')return loginShell(`<h1>Резервные коды</h1><p class="mu">Сохраните их в надёжном месте. Каждый код подходит один раз, если не будет доступа к телефону. Больше они показаны не будут.</p>
+  <div class="codes">${flow.codes.map(c=>`<span>${c}</span>`).join('')}</div><button class="btn full" onclick="flow.step='login';flow.codes=null;flow.setup=null;render()">Я сохранил коды, войти</button>`);
+}
+async function setup1(e){
+  e.preventDefault();if(flow.busy)return false;
+  const lg=$('#sl').value.trim(),p=$('#sp').value,p2=$('#sp2').value;
+  if(lg.length<3)flow.err='Логин: не короче 3 символов';
+  else if(p.length<10)flow.err='Пароль: не короче 10 символов';
+  else if(!/[A-Za-zА-Яа-я]/.test(p)||!/\d/.test(p))flow.err='Пароль должен содержать буквы и цифры';
+  else if(p!==p2)flow.err='Пароли не совпадают';
+  else{flow.err='';flow.busy=true;setupView();const c=await makeCred(p);flow.busy=false;flow.setup={login:lg,cred:c,secret:newTotpSecret()};flow.step='setup2';return setupView(),false}
+  setupView();return false;
+}
+async function setup2(e){
+  e.preventDefault();if(flow.busy)return false;
+  const code=$('#sc').value,step=await totpMatch(flow.setup.secret,code);
+  if(step<0){flow.err='Код не подошёл. Проверьте время на телефоне и попробуйте ещё раз.';return setupView(),false}
+  const codes=backupCodes(),bk=[];
+  for(const c of codes)bk.push({...await makeCred(c),used:false});
+  mut(x=>{x.admin={login:flow.setup.login,...flow.setup.cred,secret:flow.setup.secret,backup:bk,lastStep:step,createdAt:Date.now()};logAct(x,'Владелец','Настроен вход с 2FA')});
+  flow.codes=codes;flow.step='setup3';flow.err='';setupView();return false;
+}
+function loginView(){
+  const left=lockLeft('admin');
+  if(flow.step=='code')return loginShell(`<form onsubmit="return doCode(event)"><h1>Код подтверждения</h1><p class="mu" style="margin-bottom:14px">Введите 6 цифр из Google Authenticator. Или один из резервных кодов (8 цифр).</p>
+  <input type="text" id="cd" class="code6" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="000000" required ${left?'disabled':''}>
+  ${flow.err?`<div class="err">${flow.err}</div>`:''}${left?`<div class="err">Слишком много попыток. Подождите ${left} с.</div>`:''}
+  <button class="btn full" ${flow.busy||left?'disabled':''}>${flow.busy?'Проверяем…':'Войти'}</button><button type="button" class="btn full" style="background:none;color:#fdf7e8bb;margin-top:0" onclick="flow.step='login';flow.pending=null;flow.err='';render()">Назад</button></form>`);
+  loginShell(`<form onsubmit="return doLogin(event)"><h1>Управление</h1><p class="mu" style="margin-bottom:16px">Вход для владельца. Нужны логин, пароль и код из приложения.</p>
+  <input type="text" id="lg" autocomplete="username" placeholder="Логин" autocapitalize="off" required ${left?'disabled':''}>
+  <input type="password" id="pw" autocomplete="current-password" placeholder="Пароль" required ${left?'disabled':''}>
+  ${flow.err?`<div class="err">${flow.err}</div>`:''}${left?`<div class="err">Слишком много попыток. Подождите ${left} с.</div>`:''}
+  <button class="btn full" ${flow.busy||left?'disabled':''}>${flow.busy?'Проверяем…':'Далее'}</button></form>
+  <p class="mu" style="margin-top:22px;font-size:12.5px">Забыли доступ? В боевой версии он восстанавливается через резервные коды и поддержку. ${flow.resetAsk?`<br><br>Демо: удалить доступ владельца и настроить заново? <a href="#" style="color:#fdf7e8" onclick="resetAdmin();return false">Да, удалить</a> · <a href="#" style="color:#fdf7e8" onclick="flow.resetAsk=false;render();return false">Отмена</a>`:`<a href="#" style="color:#fdf7e8" onclick="flow.resetAsk=true;render();return false">Сбросить (только демо)</a>`}</p>`);
+}
+function resetAdmin(){mut(x=>{x.admin=null});lockReset('admin');flow={step:'setup1',err:'',busy:false,setup:null,pending:null,tries:0,codes:null,resetAsk:false};render()}
+async function doLogin(e){
+  e.preventDefault();if(flow.busy||lockLeft('admin'))return false;
+  const lg=$('#lg').value.trim().toLowerCase(),pw=$('#pw').value;
+  flow.busy=true;flow.err='';loginView();
+  syncS();
+  const a=S.admin,good=await checkPw(pw,a);          // пароль проверяется всегда, независимо от логина
+  flow.busy=false;
+  if(good&&a.login.toLowerCase()==lg){flow.step='code';flow.pending={t:Date.now()};flow.tries=0;flow.err=''}
+  else{flow.err='Неверный логин или пароль';lockFail('admin')}
+  loginView();return false;
+}
+async function doCode(e){
+  e.preventDefault();if(flow.busy||lockLeft('admin'))return false;
+  if(!flow.pending||Date.now()-flow.pending.t>5*60*1000){flow.step='login';flow.err='Время ожидания истекло, войдите заново';render();return false}
+  const code=$('#cd').value.replace(/\s/g,'');
+  flow.busy=true;flow.err='';loginView();
+  syncS();const a=S.admin;let ok=false,used=null;
+  if(/^\d{6}$/.test(code)){const st=await totpMatch(a.secret,code);if(st>a.lastStep){ok=true;used={step:st}}}
+  else if(/^\d{8}$/.test(code)){for(let i=0;i<a.backup.length;i++){const b=a.backup[i];if(!b.used&&await checkPw(code,b)){ok=true;used={backup:i};break}}}
+  flow.busy=false;
+  if(ok){
+    mut(x=>{if(used.step)x.admin.lastStep=used.step;if(used.backup!=null)x.admin.backup[used.backup].used=true;logAct(x,'Владелец',used.backup!=null?'Вход по резервному коду':'Вход в админку')});
+    lockReset('admin');try{localStorage.setItem(SESSION,JSON.stringify({t:Date.now()}))}catch(x){};authed=true;flow.pending=null;tabNow='home';render();
+  }else{lockFail('admin');flow.tries++;flow.err='Неверный или уже использованный код';if(flow.tries>=3){flow.step='login';flow.pending=null;flow.err='Слишком много неверных кодов. Войдите заново.'}loginView()}
+  return false;
+}
+
+/* ---------- панель ---------- */
+/* раздел «Смена» временно скрыт: код целиком на месте, чтобы вернуть его, поставьте SHIFT_ON=true */
+const SHIFT_ON=false;
+const TABS=[['home','Обзор'],['menu','Меню'],['design','Оформление'],['clients','Клиенты'],['news','Новости'],['shift','Смена'],['staff','Сотрудники'],['consents','Согласия'],['set','Настройки'],['log','Журнал'],['sec','Безопасность']].filter(t=>SHIFT_ON||t[0]!='shift');
+function panel(){
+  if(!session()){logout();return}
+  NOSTG=1;try{seasonFix();}finally{NOSTG=0}
+  const dfl=OPS.length?shopDiff(loadShop(),S):[];if(OPS.length&&!dfl.length)OPS=[];
+  const y=scrollY,navOld=root.querySelector('.wrap > .nav'),nx=navOld?navOld.scrollLeft:0;
+  if(!TABS.some(t=>t[0]==tabNow))tabNow='home';
+  const body={home:homeTab,menu:menuTab,design:designTab,clients:clientsTab,news:newsTab,staff:staffTab,consents:consentsTab,shift:shiftTab,set:setTab,log:logTab,sec:secTab}[tabNow]();
+  root.innerHTML=`<div class="wrap"><div class="top"><div class="logo"><img class="lg" src="../img/logo.svg" alt="Loco"><small>управление · владелец</small></div><button class="btn o sm" onclick="logout()">Выйти</button></div>
+  ${S.pause?`<div class="note" style="background:#eeded3;color:#660119;margin:0 0 12px"><b>Приём заказов приостановлен</b> · ${esc(S.pause.by)}, с ${hm(S.pause.t)}. Причина: ${esc(S.pause.reason)}. <a href="#" onclick="tabNow='home';panel();return false" style="color:inherit">Подробнее</a></div>`:''}
+  <div class="nav">${TABS.map(([k,l])=>`<button class="${tabNow==k?'on':''}" onclick="tabNow='${k}';touch();panel();scrollTo(0,0)">${k=='clients'&&phq.pending.length?l+' <span class="pill p1" style="padding:1px 8px">'+phq.pending.length+'</span>':l}</button>`).join('')}</div>${dfl.length?`<div id="pbar" style="top:8px"><div class="pbar"><span><b>Изменений в меню: ${dfl.length}</b><small>Пока не подтверждено, гости видят прежнее меню</small></span><button class="btn sm o" onclick="stgReset()">Отменить все</button><button class="btn sm" onclick="stgReview()">Проверить и опубликовать</button></div></div>`:''}${body}</div>`;
+  const nv=root.querySelector('.wrap > .nav');
+  if(nv){nv.scrollLeft=nx;const b=nv.querySelector('button.on');if(b){const l=b.offsetLeft,r=l+b.offsetWidth,w=nv.clientWidth;   // выбранный раздел всегда виден целиком
+    if(r>nv.scrollLeft+w-12)nv.scrollLeft=r-w+12;if(l<nv.scrollLeft+12)nv.scrollLeft=Math.max(0,l-12)}}
+  scrollTo(0,y);
+  if(viewRestore!=null){scrollTo(0,viewRestore);if(document.documentElement.scrollHeight>=viewRestore+innerHeight-5||Date.now()>viewUntil)viewRestore=null}
+  viewSave();
+}
+/* после обновления страницы владелец остаётся в том же разделе и на том же месте */
+const VIEWK='lc_adm_view';let viewRestore=null,viewUntil=0,viewAt=0;
+let viewT=0;
+function viewSave(){if(!authed)return;clearTimeout(viewT);viewT=setTimeout(()=>{try{localStorage.setItem(VIEWK,JSON.stringify({tab:tabNow,y:Math.round(scrollY)}))}catch(e){}},200)}
+function viewLoad(){try{const v=JSON.parse(localStorage.getItem(VIEWK));if(v&&TABS.some(t=>t[0]==v.tab)){tabNow=v.tab;if(v.y>0){viewRestore=v.y;viewUntil=Date.now()+4000}}}catch(e){}}
+['wheel','touchstart','keydown'].forEach(ev=>addEventListener(ev,()=>{viewRestore=null},{passive:true}));
+addEventListener('scroll',()=>{if(viewRestore==null)viewSave()},{passive:true});
+/* обзор */
+let stt={d:null,err:'',busy:false,at:0},topAll=false;
+async function stLoad(){
+  if(!srvAvail||!srvTok()||stt.busy)return;stt.busy=true;
+  try{stt.d=await srvCall('admin/stats');stt.err='';stt.at=Date.now()}
+  catch(e){stt.err=e.message;if(e.status==401||e.status==403){try{localStorage.removeItem(SRVK)}catch(x){}}}
+  stt.busy=false;if(tabNow=='home'&&!typing())panel();
+}
+function srvCard(title,err){
+  return `<div class="card w"><h3 style="margin-bottom:6px">${title}</h3><p class="mu">Чтобы видеть настоящие данные заведения, войдите в серверную часть (логин и пароль владельца с сервера, не те, что для входа в эту панель). Вход запоминается на этом устройстве.</p>
+    <input type="text" id="cl-l" placeholder="Логин" autocomplete="username"><input type="password" id="cl-p" placeholder="Пароль" autocomplete="current-password" onkeydown="if(event.key=='Enter')clLogin()">
+    ${err?`<p class="err">${esc(err)}</p>`:''}<button class="btn full" onclick="clLogin()">Войти</button></div>`;
+}
+/* push владельцу (например, об остановке приёма заказов) */
+let pushSt='';
+const urlB64=b=>{const p='='.repeat((4-b.length%4)%4),r=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+async function pushCheck(){
+  if(!('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window)){pushSt='unsupported';return}
+  if(Notification.permission=='denied'){pushSt='denied';return}
+  if(Notification.permission!='granted'){pushSt='off';return}
+  try{const reg=await navigator.serviceWorker.register('../sw.js'),sub=await reg.pushManager.getSubscription();
+    if(sub){await srvCall('staff/push/subscribe',sub.toJSON()).catch(()=>{});pushSt='on'}else pushSt='off'}catch(e){pushSt='off'}
+}
+async function pushOn(){
+  try{
+    const perm=await Notification.requestPermission();if(perm!='granted'){pushSt=perm=='denied'?'denied':'off';return panel()}
+    const reg=await navigator.serviceWorker.register('../sw.js');await navigator.serviceWorker.ready;
+    const key=(await (await fetch(API+'/api/push/key')).json()).key;let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(key)});
+    await srvCall('staff/push/subscribe',sub.toJSON());pushSt='on';toast('Уведомления включены')
+  }catch(e){toast('Не удалось включить уведомления')}
+  panel();
+}
+function pushBar(){
+  if(window.LocoDemo)return '';   // в демо push недоступен
+  if(!srvAvail||!srvTok())return '';
+  if(pushSt===''){pushCheck().then(()=>{if(tabNow=='home'&&!typing())panel()});return ''}
+  if(pushSt=='on')return '';
+  if(pushSt=='unsupported')return `<div class="note" style="margin:0 0 12px">Push-уведомления здесь недоступны. На iPhone добавьте админку на экран «Домой» и откройте её оттуда.</div>`;
+  if(pushSt=='denied')return `<div class="note" style="margin:0 0 12px">Уведомления запрещены в настройках браузера. Разрешите их для этого сайта, чтобы узнавать об остановке приёма заказов.</div>`;
+  return `<div class="note" style="background:#eee9d9;margin:0 0 12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Включите уведомления</b><br>Сообщим, когда бариста остановит или возобновит приём заказов. Других уведомлений не будет</span><button class="btn sm" onclick="pushOn()">Включить</button></div>`;
+}
+function homeTab(){
+  const tfWarn=SRV_MODE&&tf.st&&!tf.st.enabled?`<div class="note" style="background:#eeded3;color:#660119;margin:0 0 12px"><b>Двухфакторная защита выключена.</b> Включите её во вкладке «Безопасность».<br><button class="btn sm" style="margin-top:8px" onclick="tabNow='sec';panel()">Включить</button></div>`:'';
+  const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  const nav=`<div class="nav">${[['day','День'],['week','Неделя'],['month','Месяц'],['all','Всё время']].map(([p,l])=>`<button class="${period==p?'on':''}" onclick="period='${p}';panel()">${l}</button>`).join('')}</div>`;
+  let e,rev,qty,cnt,live,w,ti,note;
+  if(srvAvail){
+    if(!srvTok())return srvCard('Обзор',stt.err||cl.err);
+    if(!stt.d){stLoad();return `<div class="card w"><p class="mu">${stt.err?esc(stt.err):'Загружаем данные…'}</p></div>`}
+    const d=stt.d;
+    e=Object.entries(d.items[period]||{}).sort((a,b)=>b[1]-a[1]);rev=d.revenue[period]||0;cnt=d.orders[period]||0;qty=e.reduce((a,x)=>a+x[1],0);live=d.live;w=d.week;ti=d.today;
+    note='Данные с сервера: считаются все оформленные заказы, кроме отменённых.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm o" onclick="stt.d=null;stLoad();panel()">Обновить</button>'+(SRV_MODE?'':'<button class="btn sm o" onclick="clOut()">Выйти из сервера</button>')+'</div><p class="mu" style="display:none">';
+  }else{
+    const c0={...S.base};
+    S.orders.filter(o=>o.st<4).forEach(o=>o.lines.forEach(l=>c0[l.n]=(c0[l.n]||0)+l.qty));
+    e=Object.entries(c0).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+    const price=n=>{const i=S.items.find(i=>i.n==n);return i?minPrice(i):250};
+    rev=e.reduce((a,[n,v])=>a+v*price(n),0);qty=e.reduce((a,x)=>a+x[1],0);cnt=S.orders.filter(o=>o.st<4).length;live=S.orders.filter(o=>o.st<3).length;
+    ti=(new Date().getDay()+6)%7;
+    const real=S.orders.filter(o=>o.st<4).reduce((a,o)=>a+(o.paid!=null?o.paid:o.sum),0);w=S.week.map((v,i)=>i==ti?v+real:v);
+    note='Тестовый режим: считаются заказы, оформленные в этом браузере.';
+  }
+  const mx=e.length?e[0][1]:1,wm=Math.max(...w,1);
+  return pushBar()+tfWarn+`<div class="kpi"><div><span>Заказов в работе</span><b>${live}</b></div><div><span>Заказов</span><b>${cnt.toLocaleString('ru-RU')}</b></div><div><span>Выручка</span><b>${Math.round(rev).toLocaleString('ru-RU')} ₽</b></div><div><span>Средний чек</span><b>${cnt?Math.round(rev/cnt).toLocaleString('ru-RU'):0} ₽</b></div></div>
+  <div class="cols eq"><div class="card w"><h3 style="margin-bottom:12px">Что заказывают</h3>
+  ${nav}
+  ${e.length?`<div class="top-sum"><b>${qty.toLocaleString('ru-RU')}</b> шт. · ${e.length} ${e.length%10==1&&e.length%100!=11?'позиция':[2,3,4].includes(e.length%10)&&![12,13,14].includes(e.length%100)?'позиции':'позиций'}</div>
+  <div class="tp-l">${e.slice(0,topAll?e.length:5).map(([n,v],i)=>`<div class="top-r${i==0?' first':''}"><span class="top-n">${i+1}</span><div class="top-b"><div class="top-t"><span>${esc(n)}</span><b>${v}<small>${qty?Math.round(v/qty*100):0}%</small></b></div><div class="top-k"><i style="width:${Math.max(3,v/mx*100)}%"></i></div></div></div>`).join('')}</div>
+  ${e.length>5?`<button class="btn sm o" style="margin-top:10px" onclick="topAll=!topAll;panel()">${topAll?'Свернуть':'Показать все ('+e.length+')'}</button>`:''}`:'<p class="mu">За этот период заказов ещё не было.</p>'}
+  <p class="mu">${note}</p></div>
+  <div><div class="card w"><h3>Выручка по дням недели</h3><div class="week">${w.map((v,i)=>`<div class="${i==ti?'today':''}"><i style="height:${Math.max(4,v/wm*90)}px"></i>${days[i]}</div>`).join('')}</div></div>${pauseCard()}</div></div>`;
+}
+function pauseCard(){
+  const P=S.pause,hist=(S.pauses||[]).slice(0,15);
+  return `<div class="card w"><h3>Приём заказов</h3>
+  ${P?`<div class="note" style="background:#eeded3;color:#660119;margin-top:10px"><b>Сейчас приём приостановлен</b><br>${esc(P.by)} · с ${hm(P.t)} (${fmtDur(Date.now()-P.t)})<br>Причина: ${esc(P.reason)}${P.note?'. '+esc(P.note):''}</div>
+  <button class="btn full" style="margin-top:10px" onclick="ownerResume()">Возобновить приём заказов</button>`
+  :`<div class="row" style="border:0"><span>Статус</span><span class="pill p2">приём идёт</span></div>
+  <button class="btn red full" onclick="ownerPause()">Приостановить приём заказов</button>`}
+  <label class="l" style="margin-top:14px">Последние остановки</label>
+  ${hist.length?hist.map(e=>`<div class="row" style="align-items:flex-start"><span><b>${esc(e.reason)}</b>${e.note?`<div class="mu">${esc(e.note)}</div>`:''}<div class="mu">Остановил: ${esc(e.by)}${e.end?` · возобновил: ${esc(e.endBy)}`:''}</div></span><span class="mu" style="text-align:right;white-space:nowrap">${new Date(e.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}, ${hm(e.t)}<br>${e.end?fmtDur(e.end-e.t):'идёт'}</span></div>`).join(''):'<p class="mu">Остановок не было.</p>'}</div>`;
+}
+function ownerPause(){
+  const r=prompt('Причина остановки приёма заказов:\n1 — Авария или поломка оборудования\n2 — Нет электричества или воды\n3 — Чрезвычайная ситуация\n4 — Срочная уборка\n5 — Другое\n\nВведите номер 1–5:');
+  const i=parseInt(r,10)-1;if(!(i>=0&&i<PAUSE_REASONS.length))return;
+  if(!confirm('Приостановить приём заказов?\nГости не смогут оформлять новые заказы.'))return;
+  setPause(true,'Владелец',PAUSE_REASONS[i],'');syncS();touch();panel();
+}
+function ownerResume(){if(!confirm('Возобновить приём заказов?'))return;setPause(false,'Владелец');syncS();touch();panel()}
+/* меню */
+let MN={q:'',cf:'',np:false,open:0,cats:0,sec:'items',exo:'',exq:'',ni:0};
+
+/* разделы меню: включение, порядок, сезонные и свои разделы */
+const SEASONS=['Весеннее','Летнее','Осеннее'];
+function seasonFix(){
+  const need=S.groups.includes('Новогоднее')||!SEASONS.every(n=>S.cats.some(c=>c.n==n));
+  if(!need)return;
+  mut(x=>{
+    x.groups=[...new Set(x.groups.map(g=>g=='Новогоднее'?'Сезонное':g))];if(!x.groups.includes('Сезонное'))x.groups.push('Сезонное');
+    x.cats.forEach(c=>{if(c.g=='Новогоднее')c.g='Сезонное'});
+    SEASONS.forEach(n=>{if(!x.cats.some(c=>c.n==n))x.cats.push({n,g:'Сезонное',o:['var','sugar','extra'],on:0,season:1})});
+    (x.mods.extras||[]).forEach(e=>{if(e.cats&&e.cats.includes('Новогоднее'))SEASONS.forEach(n=>{if(!e.cats.includes(n))e.cats.push(n)})});
+  });
+}
+const catN=n=>S.items.filter(i=>i.c==n).length;
+function catsCard(){
+  const rows=S.groups.map((g,gi)=>{
+    const cs=S.cats.map((c,i)=>[c,i]).filter(([c])=>c.g==g);
+    return `<div class="mg-h"><label class="l" style="margin:0">${esc(g)}</label><span class="dz-bt"><button title="Группа выше" onclick="grpMove(${gi},-1)">▲</button><button title="Группа ниже" onclick="grpMove(${gi},1)">▼</button></span></div>${g=='Сезонное'?'<p class="mu" style="margin:4px 0 6px">Четыре сезона заранее готовы. Включайте нужный и добавляйте в него позиции, а прошедший сезон выключайте: позиции сохранятся до следующего года. Раздел без позиций гостям не виден.</p>':''}`+
+    cs.map(([c,i])=>`<div class="row mg-r"><span style="min-width:0"><b style="font-weight:400">${esc(c.n)}</b>${c.kitchen?' <span class="mu">· кухня</span>':''}${c.season?' <span class="mu">· сезонное</span>':''}<br><span class="mu">${catN(c.n)} поз.${c.on===0?' · выключен':''}</span></span><span class="mg-a"><button class="btn sm o" onclick="mnAdd(${i})">+ позиция</button><span class="dz-bt"><button title="Выше" onclick="catMove(${i},-1)">▲</button><button title="Ниже" onclick="catMove(${i},1)">▼</button><button title="Переименовать" onclick="catRen(${i})">✎</button>${catN(c.n)?'':`<button title="Удалить пустой раздел" onclick="catDel(${i})">✕</button>`}</span><label class="tg"><input type="checkbox" ${c.on!==0?'checked':''} onchange="catOn(${i},this.checked)"><span></span></label></span></div>`).join('');
+  }).join('');
+  return `<details class="card w" ${MN.cats?'open':''} ontoggle="MN.cats=this.open?1:0"><summary style="font-size:17px;padding:2px 0">Разделы меню<span class="mu"> · включение, порядок, свои разделы</span></summary>
+  ${rows}
+  <label class="l" style="margin-top:18px">Создать свой раздел</label>
+  <div class="grid2"><input type="text" id="cn" placeholder="Название раздела" maxlength="30"><select id="cg" onchange="$('#cgn').style.display=this.value=='__new'?'block':'none'">${S.groups.map(g=>`<option>${esc(g)}</option>`).join('')}<option value="__new">＋ Новая группа…</option></select></div>
+  <input type="text" id="cgn" placeholder="Название новой группы" maxlength="30" style="display:none">
+  <div class="row"><span>Относится к кухне (по времени)</span><label class="tg"><input type="checkbox" id="ck"><span></span></label></div>
+  <button class="btn sm" onclick="addCat()">Создать раздел</button><p class="mu" style="margin-top:8px">Группа — это верхняя вкладка у гостей («Напитки», «Еда»…). Новый раздел появится у гостей, когда в нём будут позиции.</p></details>`;
+}
+function catOn(i,on){mut(x=>{x.cats[i].on=on?1:0;logAct(x,'Владелец',`Раздел «${x.cats[i].n}»: ${on?'включён':'выключен'}`)});toast(on?'Раздел включён':'Раздел выключен');touch();panel()}
+function catMove(i,d){mut(x=>{const c=x.cats[i];let j=i+d;while(x.cats[j]&&x.cats[j].g!=c.g)j+=d;if(!x.cats[j])return;[x.cats[i],x.cats[j]]=[x.cats[j],x.cats[i]]});touch();panel()}
+function grpMove(i,d){mut(x=>{const j=i+d;if(!x.groups[j])return;[x.groups[i],x.groups[j]]=[x.groups[j],x.groups[i]]});touch();panel()}
+function catDel(i){const c=S.cats[i];if(!c||catN(c.n))return;mut(x=>{x.cats.splice(i,1);logAct(x,'Владелец','Удалён раздел «'+c.n+'»')});panel()}
+function catRen(i){
+  const c=S.cats[i];if(!c)return;const n=(prompt('Новое название раздела',c.n)||'').trim().slice(0,30);
+  if(!n||n==c.n)return;if(S.cats.some(x=>x.n.toLowerCase()==n.toLowerCase()))return toast('Такой раздел уже есть');
+  mut(x=>{const o=x.cats[i].n;x.cats[i].n=n;x.items.forEach(t=>{if(t.c==o)t.c=n});(x.mods.extras||[]).forEach(e=>{if(e.cats)e.cats=e.cats.map(v=>v==o?n:v)});logAct(x,'Владелец',`Раздел «${o}» переименован в «${n}»`)});
+  if(MN.cf)MN.cf='';NI.c=NI.c==c.n?n:NI.c;DZ=null;toast('Переименовано');panel();
+}
+function addCat(){
+  const n=$('#cn').value.trim();let g=$('#cg').value;if(!n)return toast('Введите название раздела');if(S.cats.some(c=>c.n.toLowerCase()==n.toLowerCase()))return toast('Такой раздел уже есть');
+  if(g=='__new'){g=$('#cgn').value.trim();if(!g)return toast('Введите название группы');if(S.groups.some(x=>x.toLowerCase()==g.toLowerCase()))return toast('Такая группа уже есть')}
+  const kitchen=$('#ck').checked;
+  mut(x=>{if(!x.groups.includes(g))x.groups.push(g);x.cats.push({n,g,o:g=='Еда'?['var']:['var','syrup','sugar','extra'],on:1,...(kitchen?{kitchen:1}:{})});logAct(x,'Владелец','Добавлен раздел «'+n+'»')});
+  NI.c=n;DZ=null;toast('Раздел создан. Теперь добавьте в него позиции');panel();
+}
+function mnAdd(i){NI.c=S.cats[i].n;MN.ni=1;MN.cats=1;panel();const e=$('#ni-card');if(e)e.scrollIntoView({behavior:'smooth'})}
+
+/* дополнения: сиропы, молоко, допы, цены и куда они добавляются */
+const secNav=()=>`<div class="nav" style="margin-bottom:10px"><button class="${MN.sec=='mods'?'':'on'}" onclick="MN.sec='items';panel()">Позиции</button><button class="${MN.sec=='mods'?'on':''}" onclick="MN.sec='mods';panel()">Дополнения</button></div>`;
+const optChecks=(opt,label)=>S.groups.map(g=>{const cs=S.cats.map((c,i)=>[c,i]).filter(([c])=>c.g==g);return cs.length?`<div class="mu" style="margin:8px 0 2px">${esc(g)}</div>`+cs.map(([c,i])=>`<div class="row"><span>${esc(c.n)}</span><label class="tg"><input type="checkbox" ${(c.o||[]).includes(opt)?'checked':''} onchange="catOpt(${i},'${opt}',this.checked)"><span></span></label></div>`).join(''):''}).join('');
+function catOpt(i,opt,on){mut(x=>{const c=x.cats[i];c.o=(c.o||[]).filter(v=>v!=opt);if(on)c.o.push(opt)});touch();toast('Сохранено')}
+function setSyrups(v){const a=v.split(',').map(s=>s.trim()).filter(Boolean);if(!a.length)return toast('Нужен хотя бы один сироп');mut(x=>{x.mods.syrups=a;logAct(x,'Владелец','Изменены виды сиропов')});toast('Сохранено');touch()}
+const exTarget=e=>e.only?`${e.only.length} поз.`:`${(e.cats||[]).length} разд.`;
+function exItems(ei){
+  const e=S.mods.extras[ei],q=(MN.exq||'').trim().toLowerCase();
+  const its=S.items.filter(i=>!q||(i.n+' '+i.c).toLowerCase().includes(q));
+  return its.length?S.cats.map(c=>{const l=its.filter(i=>i.c==c.n);return l.length?`<div class="mu" style="margin:8px 0 2px">${esc(c.n)}</div>`+l.map(i=>`<div class="row"><span>${esc(i.n)}</span><label class="tg"><input type="checkbox" ${(e.only||[]).includes(i.id)?'checked':''} onchange="exItem(${ei},${i.id},this.checked)"><span></span></label></div>`).join(''):''}).join(''):'<p class="mu">Ничего не найдено</p>';
+}
+function exQ(ei,v){MN.exq=v;const l=$('#ex-it-'+ei);if(l)l.innerHTML=exItems(ei)}
+function exCard(e,ei){
+  const items=!!e.only||!!e.top;
+  return `<details ${MN.exo===e.id?'open':''} ontoggle="if(this.open){MN.exo='${e.id}'}else if(MN.exo=='${e.id}')MN.exo=''"><summary><span>${esc(e.n)}</span><span>${e.top?'бесплатно':rub(e.p)} <span class="mu">· ${e.off?'на стопе · ':''}${exTarget(e)}</span></span></summary>
+  <div style="padding:4px 0 14px"><label class="l">Название</label><input type="text" value="${esc(e.n)}" maxlength="40" onchange="exSet(${ei},'n',this.value)">
+  ${e.top?'':`<label class="l">Цена, ₽</label><input type="number" min="0" value="${e.p}" onchange="exSet(${ei},'p',this.value)">`}
+  <div class="row"><span>Показывать гостям<br><span class="mu">Выключите, чтобы временно убрать на стоп</span></span><label class="tg"><input type="checkbox" ${e.off?'':'checked'} onchange="exOff(${ei},!this.checked)"><span></span></label></div>
+  <label class="l">Куда можно добавлять</label>
+  ${e.top?'':`<div class="nav" style="margin-bottom:6px"><button class="${items?'':'on'}" onclick="exMode(${ei},0)">В разделы целиком</button><button class="${items?'on':''}" onclick="exMode(${ei},1)">В отдельные позиции</button></div>`}
+  ${items?`<input type="text" placeholder="Найти позицию" value="${esc(MN.exq||'')}" oninput="exQ(${ei},this.value)"><div id="ex-it-${ei}" class="ex-it" style="max-height:340px;overflow:auto">${exItems(ei)}</div>`
+  :S.groups.map(g=>{const cs=S.cats.filter(c=>c.g==g);return cs.length?`<div class="mu" style="margin:8px 0 2px">${esc(g)}</div>`+cs.map(c=>`<div class="row"><span>${esc(c.n)}</span><label class="tg"><input type="checkbox" ${(e.cats||[]).includes(c.n)?'checked':''} onchange="exCat(${ei},${S.cats.indexOf(c)},this.checked)"><span></span></label></div>`).join(''):''}).join('')}
+  <button class="btn sm red" style="margin-top:12px" onclick="exDel(${ei})">Удалить ${e.top?'топпинг':'дополнение'}</button></div></details>`;
+}
+function exSet(ei,k,v){
+  if(k=='n'){v=String(v).trim().slice(0,40);if(!v)return panel()}else{v=Math.max(0,Math.round(+v)||0)}
+  const e0=S.mods.extras[ei];if(e0){if(e0[k]===v)return panel();}
+  mut(x=>{const e=x.mods.extras[ei];if(k=='p'&&e.p!=v)logAct(x,'Владелец',`Цена «${e.n}»: ${e.p} → ${v} ₽`);e[k]=v});toast('Сохранено');touch();panel();
+}
+const needExtra=(x,names)=>x.cats.forEach(c=>{if(names.includes(c.n)&&!(c.o||[]).includes('extra'))c.o=[...(c.o||[]),'extra']});
+function exCat(ei,ci,on){mut(x=>{const e=x.mods.extras[ei],n=x.cats[ci].n;e.cats=(e.cats||[]).filter(v=>v!=n);if(on){e.cats.push(n);needExtra(x,[n])}});touch();toast('Сохранено');panel()}
+function exItem(ei,id,on){mut(x=>{const e=x.mods.extras[ei];e.only=(e.only||[]).filter(v=>v!=id);if(on){e.only.push(id);const it=x.items.find(i=>i.id==id);if(it)needExtra(x,[it.c])}});touch();toast('Сохранено');panelKeep()}
+function panelKeep(){const l=document.querySelector('.ex-it'),id=l&&l.id,t=l?l.scrollTop:0,y=scrollY;panel();const n=id&&document.getElementById(id);if(n)n.scrollTop=t;scrollTo(0,y)}
+function exMode(ei,items){mut(x=>{const e=x.mods.extras[ei];if(items){if(!e.only)e.only=[]}else{delete e.only;e.cats=e.cats||[]}});MN.exq='';panel()}
+function exOff(ei,off){const e0=S.mods.extras[ei];if(!e0)return;mut(x=>{const e=x.mods.extras[ei];if(off)e.off=1;else delete e.off;logAct(x,'Владелец',(e.top?'Топпинг «':'Дополнение «')+e.n+(off?'» на стопе':'» снова доступно'))});toast(off?'Поставлено на стоп':'Снова доступно гостям');touch();panel()}
+function exDel(ei){const e=S.mods.extras[ei];if(!e)return;if(!confirm('Удалить «'+e.n+'» насовсем? Вернуть его можно будет только добавив заново. Чтобы убрать временно, поставьте на стоп.'))return;mut(x=>{x.mods.extras.splice(ei,1);logAct(x,'Владелец',(e.top?'Удалён топпинг «':'Удалено дополнение «')+e.n+'»')});panel()}
+function exAdd(top){
+  const k=top?'t':'x',n=($('#'+k+'n').value||'').trim(),p=top?0:Math.round(+$('#'+k+'p').value);if(!n)return toast('Введите название');if(!(p>=0))return toast('Введите цену');
+  const id='x'+Date.now();
+  mut(x=>{x.mods.extras.push(top?{id,n,p:0,only:[],top:1}:{id,n,p,cats:[]});MN.exo=id;logAct(x,'Владелец',(top?'Добавлен топпинг «':'Добавлено дополнение «')+n+'»')});toast('Добавлено. Отметьте, куда его можно добавлять');panel();
+}
+function tpItems(){
+  const tops=S.mods.extras.filter(e=>e.top),q=(MN.tq||'').trim().toLowerCase();
+  const its=S.items.filter(i=>!q||(i.n+' '+i.c).toLowerCase().includes(q));
+  return its.length?S.cats.map(c=>{const l=its.filter(i=>i.c==c.n);return l.length?`<div class="mu" style="margin:8px 0 2px">${esc(c.n)}</div>`+l.map(i=>`<div class="row"><span>${esc(i.n)}</span><label class="tg"><input type="checkbox" ${tops.length&&tops.every(e=>(e.only||[]).includes(i.id))?'checked':''} onchange="tpAll(${i.id},this.checked)"><span></span></label></div>`).join(''):''}).join(''):'<p class="mu">Ничего не найдено</p>';
+}
+function tpQ(v){MN.tq=v;const l=$('#tp-it');if(l)l.innerHTML=tpItems()}
+function tpAll(id,on){mut(x=>{x.mods.extras.filter(e=>e.top).forEach(e=>{e.only=(e.only||[]).filter(v=>v!=id);if(on)e.only.push(id)});if(on){const it=x.items.find(i=>i.id==id);if(it)needExtra(x,[it.c])}});touch();toast('Сохранено');panelKeep()}
+function modsView(){
+  const m=S.mods;
+  return `<div class="mn-top">${secNav()}</div>
+  <div class="card w"><h3 style="margin-bottom:6px">Сиропы</h3>
+  <div class="row"><span>Цена любого сиропа, ₽</span><input class="pi" type="number" min="0" value="${m.syrupP}" onchange="setMod('syrup',0,this.value)"></div>
+  <label class="l">Виды сиропов (через запятую)</label><input type="text" value="${esc((m.syrups||[]).join(', '))}" onchange="setSyrups(this.value)">
+  <details style="margin-top:6px"><summary>В каких разделах доступен сироп</summary>${optChecks('syrup')}</details></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Альтернативное молоко</h3>
+  <label class="l">Виды (через запятую)</label><input type="text" value="${esc(m.altMilks.join(', '))}" onchange="setAltMilks(this.value)">
+  <div class="row"><span>Доплата за альтернативное молоко, ₽<br><span class="mu">${altCount()?`Применится ко всем напиткам с альтернативным молоком (${altCount()} поз.)`:'Пока нет позиций с альтернативным молоком'}</span></span><input class="pi" type="number" min="0" id="alt-d" value="${altDefault()}" ${altCount()?'':'disabled'} onchange="setAltAll(this.value)"></div>
+  <p class="mu">Для отдельной позиции доплату можно поменять во вкладке «Позиции»: третье поле рядом с ценой варианта.</p>
+  <details style="margin-top:6px"><summary>В каких разделах можно выбрать молоко</summary>${optChecks('milk')}</details></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Сахар</h3><details><summary>В каких разделах можно выбрать сахар</summary>${optChecks('sugar')}</details></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Дополнения</h3><p class="mu" style="margin-bottom:6px">Откройте дополнение, чтобы изменить цену и выбрать, к каким разделам или позициям его можно добавить.</p>${m.extras.map((e,i)=>e.top?'':exCard(e,i)).join('')}</div>
+  <div class="card w"><h3 style="margin-bottom:6px">Новое дополнение</h3><div class="grid2"><input type="text" id="xn" placeholder="Название" maxlength="40"><input type="number" id="xp" placeholder="Цена, ₽" inputmode="numeric" min="0"></div><button class="btn sm" onclick="exAdd()">Добавить</button></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Топпинги</h3><p class="mu" style="margin-bottom:6px">Откройте топпинг, чтобы изменить цену и выбрать, к каким разделам или позициям его можно добавить. Топпинги бесплатные. У гостя они показываются отдельным блоком «Топпинги».</p>
+  ${m.extras.some(e=>e.top)?`<label class="l">К каким позициям применять топпинги (сразу все)</label><input type="text" placeholder="Найти позицию" value="${esc(MN.tq||'')}" oninput="tpQ(this.value)"><div id="tp-it" class="ex-it" style="max-height:340px;overflow:auto;margin-bottom:10px">${tpItems()}</div>`:''}${m.extras.map((e,i)=>e.top?exCard(e,i):'').join('')||'<p class="mu">Пока нет топпингов</p>'}</div>
+  <div class="card w"><h3 style="margin-bottom:6px">Новый топпинг</h3><input type="text" id="tn" placeholder="Название" maxlength="40"><button class="btn sm" onclick="exAdd(1)">Добавить</button></div>`;
+}
+const mnTog=(id,o)=>{if(o)MN.open=id;else if(MN.open==id)MN.open=0};
+const mnItem=i=>`<details ${MN.open==i.id?'open':''} ontoggle="mnTog(${i.id},this.open)"><summary><span class="mn-n">${i.img?`<img class="thumb" src="${esc(imgSrc(i.img))}" alt="">`:'<span class="thumb ph nop" title="нет фото"></span>'}<span><span>${esc(i.n)}</span><small class="mu">${esc(i.d||'')}</small></span></span><span>${i.vs.length>1?'от ':''}${rub(minPrice(i))}${i.on?'':' · скрыто'}</span></summary>
+  <div style="padding:4px 0 14px"><label class="l">Название</label><input type="text" value="${esc(i.n)}" maxlength="60" onchange="editItem(${i.id},'n',this.value)">
+  <label class="l">Описание</label><input type="text" value="${esc(i.d)}" maxlength="160" onchange="editItem(${i.id},'d',this.value)">
+  <label class="l">Раздел</label><select onchange="editItem(${i.id},'c',this.value)">${S.groups.map(g=>`<optgroup label="${esc(g)}">${S.cats.filter(c=>c.g==g).map(c=>`<option ${c.n==i.c?'selected':''}>${esc(c.n)}</option>`).join('')}</optgroup>`).join('')}</select>
+  <label class="l">Варианты и цены, ₽</label>
+  ${i.vs.map((v,vi)=>`<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="text" value="${esc(v.l)}" placeholder="Например: 350 мл" style="margin:0;flex:1" onchange="editVar(${i.id},${vi},'l',this.value)"><input type="number" min="0" value="${v.p}" style="margin:0;width:92px" onchange="editVar(${i.id},${vi},'p',this.value)">${i.alt?`<input type="number" min="0" value="${v.alt!=null?v.alt:v.p}" style="margin:0;width:92px" title="Цена с альтернативным молоком" placeholder="с альт. молоком" onchange="editVar(${i.id},${vi},'alt',this.value)">`:''}${i.vs.length>1?`<button class="btn sm red" style="margin:0" onclick="delVar(${i.id},${vi})">×</button>`:''}</div>`).join('')}
+  ${i.alt?'<p class="mu" style="margin-bottom:8px">Третье поле: цена на альтернативном молоке.</p>':''}
+  <button class="btn sm o" onclick="addVar(${i.id})">+ Вариант</button>
+  <div class="row"><span>Альтернативное молоко</span><label class="tg"><input type="checkbox" ${i.alt?'checked':''} onchange="setAlt(${i.id},this.checked)"><span></span></label></div>
+  <div class="row"><span>Показывать гостям</span><label class="tg"><input type="checkbox" ${i.on?'checked':''} onchange="editItem(${i.id},'on',this.checked?1:0)"><span></span></label></div>
+  <label class="l">Фото</label><div class="phb"><span class="phv">${i.img?`<img src="${esc(imgSrc(i.img))}" alt="">`:'<span class="mu">нет фото</span>'}</span>${pickHtml(i.img?'Заменить фото':'Загрузить фото','photo(this,'+i.id+')')}${i.img?`<button class="btn sm o" onclick="photoEdit(${i.id})">Подстроить кадр</button><button class="btn sm red" onclick="photoDel(${i.id})">Убрать</button>`:''}</div>
+  <p class="mu" style="margin-top:8px">Лучше квадрат от 800×800. После выбора фото откроется редактор: можно сдвинуть, увеличить и повернуть.</p>
+  <button class="btn sm red" style="margin-top:12px" onclick="delItem(${i.id})">Удалить позицию</button></div></details>`;
+function mnMatch(i){const q=MN.q.trim().toLowerCase();return(!MN.cf||i.c==MN.cf)&&(!MN.np||!i.img)&&(!q||(i.n+' '+(i.d||'')+' '+i.c).toLowerCase().includes(q))}
+function mnList(){
+  const cats=S.cats.map(c=>c.n),out=S.groups.map(g=>{
+    const cs=cats.filter(c=>S.cats.find(x=>x.n==c).g==g&&S.items.some(i=>i.c==c&&mnMatch(i)));
+    return cs.length?`<h2 style="margin:22px 4px 10px">${esc(g)}</h2>`+cs.map(cn=>{const l=S.items.filter(i=>i.c==cn&&mnMatch(i));return `<div class="card w"><h3 style="margin-bottom:6px">${esc(cn)}<span class="mu"> · ${l.length}</span></h3>${l.map(mnItem).join('')}</div>`}).join(''):''}).join('');
+  return out||'<div class="card w"><p class="mu">Ничего не нашлось. Попробуйте изменить поиск или фильтр.</p></div>';
+}
+function mnRedraw(){const l=$('#mn-list');if(l)l.innerHTML=mnList()}
+function mnSearch(v){MN.q=v;MN.open=0;mnRedraw()}
+function mnCf(n){MN.cf=MN.cf==n?'':n;MN.open=0;panel()}
+function mnNp(){MN.np=!MN.np;MN.open=0;panel()}
+function menuTab(){
+  if(MN.sec=='mods')return modsView();
+  const noph=S.items.filter(i=>!i.img).length,cs=S.cats.filter(c=>S.items.some(i=>i.c==c.n));
+  return `<div class="mn-top">${secNav()}<input type="text" placeholder="Найти позицию по названию, описанию или разделу" value="${esc(MN.q)}" oninput="mnSearch(this.value)" style="border-radius:30px">
+  <div class="fchips"><button class="${MN.cf||MN.np?'':'on'}" onclick="MN.cf='';MN.np=false;panel()">Все · ${S.items.length}</button>${cs.map(c=>`<button class="${MN.cf==c.n?'on':''}" data-n="${esc(c.n)}" onclick="mnCf(this.dataset.n)">${esc(c.n)}</button>`).join('')}<button class="${MN.np?'on':''}" onclick="mnNp()">Без фото · ${noph}</button></div></div>
+  ${newItemCard()}
+  ${catsCard()}
+  <div id="mn-list">${mnList()}</div>
+  ${trashCard()}`;
+}
+function editItem(id,k,v){
+  const i0=S.items.find(i=>i.id==id);
+  if(i0){const nv=k=='on'?(v?1:0):String(v).trim(),old=k=='on'?(i0.on?1:0):String(i0[k]||'');
+    if(nv===old)return panel();
+    const msg=k=='on'?(v?`Показать «${i0.n}» гостям?`:`Скрыть «${i0.n}» от гостей?`):k=='n'?`Переименовать «${i0.n}» в «${nv}»?`:k=='d'?`Изменить описание «${i0.n}»?`:k=='c'?`Перенести «${i0.n}» в раздел «${nv}»?`:`Изменить «${i0.n}»?`;
+    }
+  mut(x=>{const i=x.items.find(i=>i.id==id);if(!i)return;
+    if(k=='on'){logAct(x,'Владелец',`«${i.n}»: ${v?'показана гостям':'скрыта'}`)}
+    else{v=String(v).trim();if(!v&&k!='d')return;if(k=='c')logAct(x,'Владелец',`«${i.n}» перенесена в «${v}»`)}
+    i[k]=v});touch();panel();
+}
+function editVar(id,vi,k,v){
+  const i0=S.items.find(i=>i.id==id),v0=i0&&i0.vs[vi];
+  if(v0){const nm=i0.n+(v0.l?' '+v0.l:'');
+    if(k=='l'){if(String(v).trim()===(v0.l||''))return panel();}
+    else{const nv=Math.round(+v),old=k=='alt'?(v0.alt!=null?v0.alt:v0.p):v0.p;if(!(nv>=0)||nv===old)return panel();
+      }}
+  mut(x=>{const i=x.items.find(i=>i.id==id),vv=i&&i.vs[vi];if(!vv)return;
+    if(k=='l'){vv.l=String(v).trim()}
+    else{v=Math.round(+v);if(!(v>=0))return;if(k=='p'&&v!=vv.p){logAct(x,'Владелец',`Цена «${i.n}${vv.l?' '+vv.l:''}»: ${vv.p} → ${v} ₽`);if(i.alt&&vv.alt!=null)vv.alt+=v-vv.p}vv[k]=v}});touch();panel();
+}
+const altItems=()=>S.items.filter(i=>i.alt&&i.vs&&i.vs.length);
+const altCount=()=>altItems().length;
+const altDefault=()=>{if(S.mods.altDelta!=null)return S.mods.altDelta;const c={};altItems().forEach(i=>i.vs.forEach(v=>{if(v.alt!=null){const d=v.alt-v.p;c[d]=(c[d]||0)+1}}));const k=Object.keys(c).sort((a,b)=>c[b]-c[a])[0];return k!=null?+k:30};
+function setAltAll(v){
+  v=Math.round(+v);if(!(v>=0)||v>1000){toast('Введите доплату от 0 до 1000 ₽');return panel()}
+  mut(x=>{x.mods.altDelta=v;x.items.forEach(i=>{if(i.alt&&i.vs)i.vs.forEach(vv=>{vv.alt=vv.p+v})});logAct(x,'Владелец','Доплата за альтернативное молоко: +'+v+' ₽ у всех позиций')});toast('Доплата +'+v+' ₽ применена');panel();
+}
+function addVar(id){const i0=S.items.find(i=>i.id==id);if(!i0)return;mut(x=>{const i=x.items.find(i=>i.id==id),last=i.vs[i.vs.length-1];i.vs.push({l:'',p:last.p+50,...(i.alt?{alt:last.p+50+20}:{})})});panel()}
+function delVar(id,vi){const i0=S.items.find(i=>i.id==id),v0=i0&&i0.vs[vi];if(!v0)return;mut(x=>{const i=x.items.find(i=>i.id==id);if(i.vs.length>1)i.vs.splice(vi,1)});panel()}
+function setAlt(id,on){const i0=S.items.find(i=>i.id==id);if(!i0)return;mut(x=>{const i=x.items.find(i=>i.id==id);i.alt=on?1:0;i.vs.forEach(v=>{if(on&&v.alt==null)v.alt=v.p+(x.mods.altDelta!=null?x.mods.altDelta:30)});logAct(x,'Владелец',`«${i.n}»: альтернативное молоко ${on?'включено':'выключено'}`)});panel()}
+function delItem(id){
+  const i=S.items.find(i=>i.id==id);if(!i)return;
+  mut(x=>{const t=x.items.find(i=>i.id==id);if(t){x.mods.trash=[{...t,del:Date.now()},...(x.mods.trash||[])].slice(0,30);x.items=x.items.filter(i=>i.id!=id);logAct(x,'Владелец','Удалена позиция «'+t.n+'»')}});panel();
+}
+function itemRestore(k){
+  mut(x=>{const tr=x.mods.trash||[],t=tr[k];if(!t)return;const {del,...it}=t;if(x.items.some(i=>i.id==it.id))it.id=Date.now();if(!x.cats.some(c=>c.n==it.c))it.c=x.cats[0].n;
+    const last=x.items.map((v,j)=>[v,j]).filter(([v])=>v.c==it.c).pop();if(last)x.items.splice(last[1]+1,0,it);else x.items.push(it);
+    x.mods.trash=tr.filter((_,j)=>j!=k);logAct(x,'Владелец','Возвращена позиция «'+it.n+'»')});toast('Позиция возвращена');panel();
+}
+const trashCard=()=>{const tr=S.mods.trash||[];return tr.length?`<details class="card w"><summary style="font-size:17px">Удалённые позиции<span class="mu"> · ${tr.length}</span></summary>${tr.map((t,k)=>`<div class="row"><span>${esc(t.n)}<br><span class="mu">${esc(t.c)} · ${dmy(t.del)}</span></span><button class="btn sm o" onclick="itemRestore(${k})">Вернуть</button></div>`).join('')}<p class="mu" style="margin-top:8px">Хранятся последние 30 удалённых позиций.</p></details>`:''};
+/* ---------- редактор фото: кадрирование, масштаб, поворот, фон ---------- */
+let PE=null;
+const PE_BG=[['#eee9d9','Беж'],['#fdf7e8','Белый'],['#660119','Тёмный'],['#660119','Винный']];
+/* editor хранит исходник и параметры кадра, чтобы при повторном открытии можно было отдалить до целого изображения */
+function peOpen(src,done,ar,init,origUrl){
+  const im=new Image;
+  im.onload=()=>{PE={im,done,x:0,y:0,z:1,bg:'#eee9d9',ar:ar||1,origUrl:origUrl||null,dirty:!origUrl};if(init){PE.x=(init.x||0)*360;PE.y=(init.y||0)*360;PE.z=init.z||1;PE.bg=init.bg||PE.bg}peView()};
+  im.onerror=()=>toast('Не удалось открыть картинку');im.src=src;
+}
+const peFH=()=>360/PE.ar;
+const peBase=()=>Math.max(360/PE.im.width,peFH()/PE.im.height);
+const peMinZ=()=>Math.min(360/PE.im.width,peFH()/PE.im.height)/peBase();
+function peClamp(){const s=peBase()*PE.z,w=PE.im.width*s,h=PE.im.height*s,lx=Math.abs(w-360)/2,ly=Math.abs(h-peFH())/2;PE.x=Math.max(-lx,Math.min(lx,PE.x));PE.y=Math.max(-ly,Math.min(ly,PE.y))}
+function peDraw(ctx,k){
+  const W=360*k,H=peFH()*k;ctx.fillStyle=PE.bg;ctx.fillRect(0,0,W,H);
+  const s=peBase()*PE.z*k,w=PE.im.width*s,h=PE.im.height*s;
+  ctx.drawImage(PE.im,W/2+PE.x*k-w/2,H/2+PE.y*k-h/2,w,h);
+}
+function peView(){
+  let m=document.getElementById('pe');if(!m){m=document.createElement('div');m.id='pe';m.className='pe';document.body.appendChild(m)}
+  const sq=PE.ar==1;
+  m.innerHTML=`<div class="pe-b"><h3>${sq?'Фото позиции':'Баннер приложения'}</h3>
+  <p class="mu" style="margin:0 0 10px">Перетаскивайте фото пальцем или мышью, масштаб регулируйте ползунком.${sq?'':' Показана вся область баннера: так он будет выглядеть у гостей.'}</p>
+  <canvas id="pe-c" width="360" height="${Math.round(peFH())}" style="aspect-ratio:${PE.ar}"></canvas>
+  <div class="pe-r"><span>−</span><input type="range" id="pe-z" min="${peMinZ()}" max="4" step="0.01" value="${PE.z}"><span>＋</span><button class="btn sm o" onclick="peRot()" title="Повернуть">⟳</button><button class="btn sm o" onclick="peFit()">По центру</button></div>
+  <div class="pe-r"><span class="mu">Фон</span>${PE_BG.map(([c,n])=>`<button class="pe-sw ${PE.bg==c?'on':''}" style="background:${c}" title="${n}" onclick="PE.bg='${c}';peView()"></button>`).join('')}</div>
+  ${sq?`<div class="pe-pv"><div><canvas id="pe-p1" width="240" height="240" class="pv-c"></canvas><small>Баннер</small></div><div><canvas id="pe-p2" width="240" height="240" class="pv-k"></canvas><small>Карточка в меню</small></div></div>`:''}
+  <div class="pe-r" style="margin-top:14px"><button class="btn o" style="flex:1" onclick="peClose()">Отмена</button><button class="btn" style="flex:1" onclick="peSave()">Готово</button></div></div>`;
+  peRedraw();
+  const c=$('#pe-c');let drag=null;
+  c.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,ox:PE.x,oy:PE.y};c.setPointerCapture(e.pointerId)};
+  c.onpointermove=e=>{if(!drag)return;const q=360/c.getBoundingClientRect().width;PE.x=drag.ox+(e.clientX-drag.x)*q;PE.y=drag.oy+(e.clientY-drag.y)*q;peRedraw()};
+  c.onpointerup=c.onpointercancel=()=>{drag=null};
+  c.onwheel=e=>{e.preventDefault();peZoom(PE.z*(e.deltaY<0?1.06:.94))};
+  $('#pe-z').oninput=e=>peZoom(+e.target.value);
+}
+function peZoom(z){PE.z=Math.max(peMinZ(),Math.min(4,z));const r=$('#pe-z');if(r)r.value=PE.z;peRedraw()}
+function peFit(){PE.x=PE.y=0;PE.z=1;const r=$('#pe-z');if(r)r.value=1;peRedraw()}
+function peRot(){const im=PE.im,c=document.createElement('canvas');c.width=im.height;c.height=im.width;const g=c.getContext('2d');g.translate(c.width/2,c.height/2);g.rotate(Math.PI/2);g.drawImage(im,-im.width/2,-im.height/2);PE.im=c;PE.dirty=true;PE.origUrl=null;PE.x=PE.y=0;PE.z=Math.max(PE.z,peMinZ());peView()}
+function peRedraw(){
+  const c=$('#pe-c');if(!c)return;peClamp();peDraw(c.getContext('2d'),1);
+  ['pe-p1','pe-p2'].forEach(id=>{const p=$('#'+id);if(p)p.getContext('2d').drawImage(c,0,0,240,240)});
+}
+function peClose(){const m=document.getElementById('pe');if(m)m.remove();PE=null}
+function peSave(){
+  const W=PE.ar==1?1000:1600,c=document.createElement('canvas');c.width=W;c.height=Math.round(W/PE.ar);peClamp();peDraw(c.getContext('2d'),W/360);
+  let d=c.toDataURL('image/jpeg',.88);if(d.length>3.2e6)d=c.toDataURL('image/jpeg',.7);
+  const meta={crop:{x:PE.x/360,y:PE.y/360,z:PE.z,bg:PE.bg}};
+  if(PE.origUrl&&!PE.dirty)meta.origUrl=PE.origUrl;
+  else{const im=PE.im,k=Math.min(1,2000/Math.max(im.width,im.height)),o=document.createElement('canvas');o.width=Math.round(im.width*k);o.height=Math.round(im.height*k);o.getContext('2d').drawImage(im,0,0,o.width,o.height);meta.origData=o.toDataURL('image/jpeg',.85)}
+  const cb=PE.done;peClose();cb(d,meta);
+}
+const upMeta=async m=>m.origUrl||(m.origData?await upImg(m.origData):'');
+const upImg=async d=>SRV_MODE?(await srvCall('admin/photo',{dataUrl:d})).url:d;
+const pickHtml=(label,fn)=>`<label class="upl"><input type="file" accept="image/*" onchange="${fn}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>${label}</span></label>`;
+function fileToEditor(inp,cb,ar){
+  const f=inp.files[0];inp.value='';if(!f)return;
+  if(!/^image\//.test(f.type)||f.size>25e6)return toast('Нужна картинка до 25 МБ');
+  peOpen(URL.createObjectURL(f),(d,m)=>cb(d,m),ar);
+}
+function photo(inp,id){fileToEditor(inp,(d,m)=>photoSet(id,d,m))}
+async function photoSet(id,d,m){
+  const i0=S.items.find(i=>i.id==id);
+  try{const url=await upImg(d),orig=m?await upMeta(m):'';mut(x=>{const i=x.items.find(i=>i.id==id);i.img=url;if(orig){i.orig=orig;i.crop=m.crop}else{delete i.orig;delete i.crop};logAct(x,'Владелец','Заменено фото «'+i.n+'»')});toast('Фото обновлено');panel()}
+  catch(e){toast(SRV_MODE?('Не удалось загрузить фото: '+e.message):'Не хватило места для фото')}
+}
+function photoEdit(id){const i=S.items.find(i=>i.id==id);if(!i||!i.img)return;if(i.orig)peOpen(imgSrc(i.orig),(d,m)=>photoSet(id,d,m),1,i.crop,i.orig);else peOpen(imgSrc(i.img),(d,m)=>photoSet(id,d,m))}
+function photoDel(id){const i0=S.items.find(i=>i.id==id);if(!i0)return;mut(x=>{const i=x.items.find(i=>i.id==id);if(i){i.img='';delete i.orig;delete i.crop;logAct(x,'Владелец','Убрано фото «'+i.n+'»')}});panel()}
+/* новая позиция: черновик и предпросмотр */
+let NI={n:'',p:'',v:'',c:'',d:'',img:''};
+const niPrev=()=>`<div class="pvc"><div class="im">${NI.img?`<img src="${esc(imgSrc(NI.img))}" alt="">`:'<span class="mu">нет фото</span>'}</div><b>${esc(NI.n||'Название')}</b><span>${NI.p>0?rub(Math.round(+NI.p)):'цена'}</span></div><div class="pvr">${NI.img?`<img src="${esc(imgSrc(NI.img))}" alt="">`:''}</div>`;
+const niUp=(k,v)=>{NI[k]=v;const e=$('#ni-pv');if(e)e.innerHTML=niPrev()};
+function niPick(inp){fileToEditor(inp,async(d,m)=>{try{NI.img=await upImg(d);NI.orig=await upMeta(m);NI.crop=m.crop;panel()}catch(e){toast('Не удалось загрузить фото: '+e.message)}})}
+function niEdit(){if(!NI.img)return;const cb=async(d,m)=>{try{NI.img=await upImg(d);NI.orig=await upMeta(m);NI.crop=m.crop;panel()}catch(e){toast(e.message)}};if(NI.orig)peOpen(imgSrc(NI.orig),cb,1,NI.crop,NI.orig);else peOpen(imgSrc(NI.img),cb)}
+function addItem(){
+  const n=NI.n.trim(),p=Math.round(+NI.p),vl=NI.v.trim();
+  if(!n)return toast('Введите название');if(!(p>0))return toast('Введите цену');
+  const c=NI.c||S.cats[0].n;
+  const nid=Date.now();
+  // правка меню повторяется при публикации, когда форма уже очищена: все значения берём из формы заранее
+  const d=NI.d.trim()||'Новая позиция',ph={img:NI.img||'',...(NI.orig?{orig:NI.orig,crop:NI.crop}:{})};
+  mut(x=>{x.items.push({id:nid,...ph,c,n,a:'latte',d,vs:[{l:vl,p}],on:1,ch:[]});logAct(x,'Владелец','Добавлена позиция «'+n+'»')});
+  NI={n:'',p:'',v:'',c,d:'',img:''};MN.ni=0;toast('Добавлено');panel();scrollTo(0,0);
+}
+const newItemCard=()=>{
+  if(!NI.c)NI.c=S.cats[0].n;
+  return `<details class="card w" id="ni-card" ${MN.ni?'open':''} ontoggle="MN.ni=this.open?1:0"><summary class="ni-sum">＋ Новая позиция</summary><div style="padding-top:8px">
+  <input type="text" placeholder="Название" maxlength="60" value="${esc(NI.n)}" oninput="niUp('n',this.value)">
+  <div class="grid2"><input type="number" placeholder="Цена, ₽" inputmode="numeric" value="${esc(NI.p)}" oninput="niUp('p',this.value)"><input type="text" placeholder="Объём или вариант (необязательно)" value="${esc(NI.v)}" oninput="niUp('v',this.value)"></div>
+  <select onchange="NI.c=this.value">${S.groups.map(g=>`<optgroup label="${esc(g)}">${S.cats.filter(c=>c.g==g).map(c=>`<option ${c.n==NI.c?'selected':''}>${esc(c.n)}</option>`).join('')}</optgroup>`).join('')}</select>
+  <input type="text" placeholder="Описание" maxlength="160" value="${esc(NI.d)}" oninput="niUp('d',this.value)">
+  <label class="l">Фото</label><div class="phb">${pickHtml(NI.img?'Заменить фото':'Загрузить фото','niPick(this)')}${NI.img?`<button class="btn sm o" onclick="niEdit()">Подстроить кадр</button><button class="btn sm red" onclick="NI.img='';NI.orig='';NI.crop=null;panel()">Убрать</button>`:''}</div>
+  <label class="l">Так увидят гости</label><div class="pv-row" id="ni-pv">${niPrev()}</div>
+  <button class="btn" style="margin-top:14px" onclick="addItem()">Добавить в меню</button></div></details>`;
+};
+/* ---------- вкладка «Оформление»: порядок позиций, баннер, предпросмотр, публикация ---------- */
+let DZ=null;
+function dzInit(){DZ={ord:S.items.map(i=>i.id),cats:S.cats.map(c=>c.n),groups:S.groups.slice(),banner:{...S.banner},banners:JSON.parse(JSON.stringify(S.banners||[])),bo:null,q:'',cf:'',view:'home',grp:null,cat:null}}
+function dzShop(){
+  const m=new Map(S.items.map(i=>[i.id,i])),items=DZ.ord.map(id=>m.get(id)).filter(Boolean);S.items.forEach(i=>{if(!DZ.ord.includes(i.id))items.push(i)});
+  const cats=DZ.cats.map(n=>S.cats.find(c=>c.n==n)).filter(Boolean);S.cats.forEach(c=>{if(!DZ.cats.includes(c.n))cats.push(c)});
+  const groups=DZ.groups.filter(g=>S.groups.includes(g));S.groups.forEach(g=>{if(!groups.includes(g))groups.push(g)});
+  return {items,cats,groups,banner:{...DZ.banner},banners:DZ.banners.map(b=>({...b}))};
+}
+const dzDirty=()=>{const d=dzShop();return JSON.stringify([d.items.map(i=>i.id),d.cats.map(c=>c.n),d.groups,d.banner,d.banners])!==JSON.stringify([S.items.map(i=>i.id),S.cats.map(c=>c.n),S.groups,S.banner,S.banners||[]])};
+function dzSend(){const f=$('#dz-fr');if(f&&f.contentWindow)f.contentWindow.postMessage({t:'lc-pv',shop:dzShop(),view:DZ.view,grp:DZ.grp,cat:DZ.cat},location.origin)}
+addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&e.data.t=='lc-pv-ready'&&DZ)dzSend()});
+addEventListener('beforeunload',e=>{if(authed&&DZ&&tabNow=='design'&&dzDirty()){e.preventDefault();e.returnValue=''}});
+function dzBar(){
+  const d=dzDirty();
+  return `<div class="dz-bar ${d?'dirty':''}"><span>${d?'<b>Есть неопубликованные изменения.</b> Гости их пока не видят.':'Всё опубликовано. Меняйте порядок и баннер: результат сразу виден в предпросмотре.'}</span>${d?`<span class="dz-bb"><button class="btn sm o" onclick="dzReset()">Сбросить</button><button class="btn sm ok" onclick="dzPublish()">Опубликовать для всех</button></span>`:''}</div>`;
+}
+function dzMatch(i){const q=DZ.q.trim().toLowerCase();return(!DZ.cf||i.c==DZ.cf)&&(!q||i.n.toLowerCase().includes(q)||i.c.toLowerCase().includes(q))}
+function dzList(){
+  const d=dzShop(),q=DZ.q.trim().toLowerCase();
+  const chips=`<div class="fchips"><button class="${DZ.cf?'':'on'}" onclick="dzCf('')">Все разделы</button>${d.cats.map(c=>`<button class="${DZ.cf==c.n?'on':''}" onclick="dzCf(this.dataset.n)" data-n="${esc(c.n)}">${esc(c.n)}</button>`).join('')}</div>`;
+  let out='';
+  d.groups.forEach((g,gi)=>{
+    const cs=d.cats.filter(c=>c.g==g);let html='';
+    cs.forEach((c,ci)=>{
+      const its=d.items.filter(i=>i.c==c.n&&dzMatch(i));if(!its.length&&(q||DZ.cf))return;
+      html+=`<div class="card w dz-c" data-n="${esc(c.n)}"><div class="dz-h"><h3 data-n="${esc(c.n)}" onclick="dzShow(this.dataset.g,this.dataset.n)" data-g="${esc(g)}" style="cursor:pointer">${esc(c.n)}<span class="mu"> · ${its.length}</span></h3><span class="dz-bt"><button class="dh" title="Перетащить раздел" onpointerdown="dzCatDrag(event)">⠿</button><button title="Раздел выше" onclick="dzCat(this.dataset.n,-1)" data-n="${esc(c.n)}">▲</button><button title="Раздел ниже" onclick="dzCat(this.dataset.n,1)" data-n="${esc(c.n)}">▼</button></span></div>`+
+      (its.length?its.map((i,k)=>`<div class="dz-i ${i.on?'':'off'}" data-id="${i.id}" onpointerdown="dzRowDown(event,${i.id})"><span class="dz-n">${i.img?`<img class="thumb" src="${esc(imgSrc(i.img))}" alt="">`:'<span class="thumb ph"></span>'}${esc(i.n)}${i.on?'':' <span class="mu">· скрыто</span>'}</span><span class="dz-bt"><button class="dh" title="Перетащить" onpointerdown="dzDrag(event,${i.id})">⠿</button><button title="В начало" onclick="dzMove(${i.id},-2)">⤒</button><button title="Выше" onclick="dzMove(${i.id},-1)">▲</button><button title="Ниже" onclick="dzMove(${i.id},1)">▼</button><button title="В конец" onclick="dzMove(${i.id},2)">⤓</button></span></div>`).join(''):'<p class="mu">В разделе пока нет позиций.</p>')+'</div>';
+    });
+    if(html)out+=`<div class="dz-grp" data-g="${esc(g)}"><div class="dz-g"><h2>${esc(g)}</h2><span class="dz-bt"><button class="dh" title="Перетащить группу" onpointerdown="dzGrpDrag(event)">⠿</button><button title="Группа выше" onclick="dzGrp(${gi},-1)">▲</button><button title="Группа ниже" onclick="dzGrp(${gi},1)">▼</button></span></div>${html}</div>`;
+  });
+  $('#dz-list').innerHTML=chips+(out||'<div class="card w"><p class="mu">Ничего не нашлось.</p></div>');
+}
+function dzRefresh(){const b=$('#dz-b');if(b)b.innerHTML=dzBar();dzList();dzSend()}
+function dzCf(n){DZ.cf=n;if(n){const c=S.cats.find(c=>c.n==n);if(c){DZ.grp=c.g;DZ.cat=n}}dzRefresh()}
+function dzShow(g,n){DZ.grp=g;DZ.cat=n;DZ.view='home';dzViewBtns();dzSend()}
+function dzMove(id,dir){
+  const it=S.items.find(i=>i.id==id);if(!it)return;
+  const ord=dzShop().items.map(i=>i.id),same=ord.filter(x=>S.items.find(i=>i.id==x).c==it.c),vis=same.filter(x=>dzMatch(S.items.find(i=>i.id==x)));
+  let a=ord.slice();
+  if(dir==-2){a=a.filter(x=>x!=id);const f=same.find(x=>x!=id);if(f!=null)a.splice(a.indexOf(f),0,id);else a=ord}
+  else if(dir==2){a=a.filter(x=>x!=id);const l=[...same].reverse().find(x=>x!=id);if(l!=null)a.splice(a.indexOf(l)+1,0,id);else a=ord}
+  else{const k=vis.indexOf(id),o=vis[k+dir];if(o==null)return;const p=a.indexOf(id),r=a.indexOf(o);a[p]=o;a[r]=id}
+  DZ.ord=a;DZ.grp=it.c&&S.cats.find(c=>c.n==it.c).g;DZ.cat=it.c;DZ.view='home';dzViewBtns();dzRefresh();
+}
+/* перетаскивание пальцем: позиции (за ⠿ сразу или удержанием строки), разделы и группы (за ⠿) */
+let dzDragging=false,dzLp=0;
+document.addEventListener('touchmove',e=>{if(dzDragging&&e.cancelable)e.preventDefault()},{passive:false});
+function dzDragEl(row,sel,onDrop){
+  dzDragging=true;row.classList.add('drag');try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}
+  const box=row.parentElement;
+  const mv=ev=>{
+    const y=ev.clientY,sib=[...box.children].filter(r=>r!==row&&r.matches(sel));let bf=null;
+    for(const r of sib){const b=r.getBoundingClientRect();if(y<b.top+b.height/2){bf=r;break}}
+    if(bf)box.insertBefore(row,bf);else if(sib.length)sib[sib.length-1].after(row);
+    if(y<90)scrollBy(0,-14);else if(y>innerHeight-90)scrollBy(0,14);
+  };
+  const up=()=>{
+    document.removeEventListener('pointermove',mv);['pointerup','pointercancel'].forEach(t=>document.removeEventListener(t,up));
+    dzDragging=false;row.classList.remove('drag');
+    try{onDrop([...box.children].filter(r=>r.matches(sel)))}catch(e){}
+    dzRefresh();
+  };
+  document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up);
+}
+/* новый порядок: видимые элементы переставляем на их же места в полном списке */
+function dzSlots(all,vis,nv){const a=all.slice(),slots=vis.map(x=>all.indexOf(x));slots.forEach((p,k)=>{a[p]=nv[k]});return a}
+function dzItemDrag(id){
+  const row=document.querySelector(`.dz-i[data-id="${id}"]`),it=S.items.find(i=>i.id==id);if(!row||!it)return;
+  const ord=dzShop().items.map(i=>i.id),vis=[...row.parentElement.querySelectorAll('.dz-i')].map(r=>+r.dataset.id);
+  dzDragEl(row,'.dz-i',rows=>{const a=dzSlots(ord,vis,rows.map(r=>+r.dataset.id));
+    if(JSON.stringify(a)!==JSON.stringify(ord)){DZ.ord=a;DZ.grp=S.cats.find(c=>c.n==it.c).g;DZ.cat=it.c;DZ.view='home';dzViewBtns()}});
+}
+function dzDrag(e,id){e.preventDefault();dzItemDrag(id)}
+function dzRowDown(e,id){   // удержание строки позиции (~0,3 с) поднимает её для перетаскивания, обычная прокрутка не мешает
+  if(e.target.closest('button,input,a,select,label'))return;
+  const sx=e.clientX,sy=e.clientY;clearTimeout(dzLp);
+  const stop=()=>{clearTimeout(dzLp);['pointermove','pointerup','pointercancel'].forEach(t=>removeEventListener(t,chk))};
+  const chk=ev=>{if(ev.type!='pointermove'||Math.hypot(ev.clientX-sx,ev.clientY-sy)>9)stop()};
+  ['pointermove','pointerup','pointercancel'].forEach(t=>addEventListener(t,chk));
+  dzLp=setTimeout(()=>{stop();dzItemDrag(id)},320);
+}
+function dzCatDrag(e){
+  e.preventDefault();const row=e.currentTarget.closest('.dz-c'),n=row.dataset.n,c=S.cats.find(c=>c.n==n);if(!c)return;
+  const ord=dzShop().cats.map(x=>x.n),vis=[...row.parentElement.querySelectorAll('.dz-c')].map(r=>r.dataset.n);
+  dzDragEl(row,'.dz-c',rows=>{const a=dzSlots(ord,vis,rows.map(r=>r.dataset.n));if(JSON.stringify(a)!==JSON.stringify(ord)){DZ.cats=a;DZ.grp=c.g;DZ.cat=n}});
+}
+function dzGrpDrag(e){
+  e.preventDefault();const row=e.currentTarget.closest('.dz-grp'),ord=dzShop().groups.slice(),vis=[...row.parentElement.querySelectorAll('.dz-grp')].map(r=>r.dataset.g);
+  dzDragEl(row,'.dz-grp',rows=>{const a=dzSlots(ord,vis,rows.map(r=>r.dataset.g));if(JSON.stringify(a)!==JSON.stringify(ord)){DZ.groups=a;DZ.view='menu';dzViewBtns()}});
+}
+function dzCat(n,dir){
+  const c=S.cats.find(c=>c.n==n);if(!c)return;const names=dzShop().cats.map(x=>x.n),same=names.filter(x=>S.cats.find(c=>c.n==x).g==c.g),k=same.indexOf(n),o=same[k+dir];if(o==null)return;
+  const a=names.slice(),p=a.indexOf(n),r=a.indexOf(o);a[p]=o;a[r]=n;DZ.cats=a;DZ.grp=c.g;DZ.cat=n;dzRefresh();
+}
+function dzGrp(i,dir){const a=dzShop().groups.slice(),o=a[i+dir];if(o==null)return;[a[i],a[i+dir]]=[a[i+dir],a[i]];DZ.groups=a;DZ.view='menu';dzViewBtns();dzRefresh()}
+const BC_VAR=[['join','Одним блоком','Карточка вплотную под баннером'],['float','Наплыв','Карточка слегка заходит на баннер'],['mini','Компактная','Тонкая полоска отдельно']];
+const bnGet=id=>DZ.banners.find(b=>b.id==id);
+const linkVal=b=>{const l=b.link;if(!l)return 'legacy';return l.k=='none'?'none':l.k=='menu'?'menu':l.k=='grp'?'g:'+l.g:l.k=='cat'?'c:'+l.c:'i:'+l.id};
+function dzBanR(){const e=$('#dz-ban');if(e)e.innerHTML=banCard();const b=$('#dz-b');if(b)b.innerHTML=dzBar();dzSend()}
+function bnSet(id,k,v){const b=bnGet(id);if(!b)return;b[k]=k=='item'?+v:v;const x=$('#dz-b');if(x)x.innerHTML=dzBar();dzSend()}
+function bnSum(id,v){const b=bnGet(id);if(!b)return;b.t=v;const e=document.getElementById('bns-'+id);if(e)e.textContent=v||'Баннер';bnSet(id,'t',v)}
+function bnLink(id,v){const b=bnGet(id);if(!b)return;let l;if(v=='none'||v=='menu')l={k:v};else if(v[0]=='g')l={k:'grp',g:v.slice(2)};else if(v[0]=='c')l={k:'cat',c:v.slice(2)};else l={k:'item',id:+v.slice(2)};b.link=l;dzBanR()}
+function bnOn(id,on){const b=bnGet(id);if(b){b.on=on?1:0;dzBanR()}}
+function bnAdd(){const id=Date.now();DZ.banners.push({id,t:'Новый баннер',s:'',img:'',item:S.items[0]&&S.items[0].id,link:{k:'menu'},on:1});DZ.bo=id;dzBanR()}
+function bnDel(id){const b=bnGet(id);if(!b||!confirm('Удалить баннер «'+(b.t||'без названия')+'»?'))return;DZ.banners=DZ.banners.filter(x=>x.id!=id);dzBanR()}
+function bnMove(id,d){const i=DZ.banners.findIndex(b=>b.id==id),j=i+d;if(i<0||j<0||j>=DZ.banners.length)return;const a=DZ.banners;[a[i],a[j]]=[a[j],a[i]];dzBanR()}
+function bnPick(inp,id){fileToEditor(inp,async(d,m)=>{try{const b=bnGet(id);b.img=await upImg(d);b.orig=await upMeta(m);b.crop=m.crop;dzBanR();toast('Баннер загружен. Не забудьте опубликовать')}catch(e){toast('Не удалось загрузить: '+e.message)}},16/9)}
+function bnEdit(id){
+  const b=bnGet(id);if(!b||!b.img)return;
+  const cb=async(d,m)=>{try{b.img=await upImg(d);b.orig=await upMeta(m);b.crop=m.crop;dzBanR()}catch(e){toast(e.message)}};
+  if(b.orig)peOpen(imgSrc(b.orig),cb,16/9,b.crop,b.orig);else peOpen(imgSrc(b.img),cb,16/9);
+}
+function bnOff(id){const b=bnGet(id);if(b){b.img='';delete b.orig;delete b.crop;dzBanR()}}
+function bnRow(b,i){
+  const d=dzShop(),lv=linkVal(b),n=DZ.banners.length;
+  const opt=(v,t)=>`<option value="${esc(v)}" ${lv==v?'selected':''}>${esc(t)}</option>`;
+  const stop='event.preventDefault();event.stopPropagation();';
+  return `<details class="bn-r" ${DZ.bo===b.id?'open':''} ontoggle="if(this.open)DZ.bo=${b.id};else if(DZ.bo==${b.id})DZ.bo=null"><summary>
+  <span class="bn-n"><span class="bn-th">${b.img?`<img src="${esc(imgSrc(b.img))}" alt="">`:'<span class="mu">текст</span>'}</span><span><b id="bns-${b.id}">${esc(b.t||'Баннер')}</b><small class="mu">${i+1} из ${n}${b.on===0?' · выключен':''}</small></span></span>
+  <span class="dz-bt"><button title="Раньше" onclick="${stop}bnMove(${b.id},-1)">▲</button><button title="Позже" onclick="${stop}bnMove(${b.id},1)">▼</button></span></summary>
+  <div style="padding:6px 0 12px">
+  ${b.img?`<div class="ban-pv"><img src="${esc(imgSrc(b.img))}" alt=""></div>`:''}
+  <div class="phb" style="margin-top:8px">${pickHtml(b.img?'Заменить картинку':'Загрузить картинку','bnPick(this,'+b.id+')')}${b.img?`<button class="btn sm o" onclick="bnEdit(${b.id})">Подстроить кадр</button><button class="btn sm red" onclick="bnOff(${b.id})">Убрать картинку</button>`:''}</div>
+  <p class="mu" style="margin-top:8px">Формат 16:9, лучше 1600×900. Текст можно сразу разместить на картинке.</p>
+  <label class="l">Название</label><input type="text" value="${esc(b.t||'')}" maxlength="40" oninput="bnSum(${b.id},this.value)">
+  ${b.img?'':`<label class="l">Подпись</label><input type="text" value="${esc(b.s||'')}" maxlength="70" oninput="bnSet(${b.id},'s',this.value)">
+  <label class="l">Позиция на баннере</label><select onchange="bnSet(${b.id},'item',this.value)">${d.groups.map(g=>`<optgroup label="${esc(g)}">${d.items.filter(i=>S.cats.find(c=>c.n==i.c)&&S.cats.find(c=>c.n==i.c).g==g).map(i=>`<option value="${i.id}" ${i.id==b.item?'selected':''}>${esc(i.n)}</option>`).join('')}</optgroup>`).join('')}</select>`}
+  <label class="l">Куда ведёт нажатие</label>
+  <select onchange="bnLink(${b.id},this.value)">${lv=='legacy'?'<option value="legacy" selected>Открыть позицию баннера</option>':''}${opt('none','Никуда')}${opt('menu','Вкладка «Меню»')}
+  <optgroup label="Вкладка на главной">${d.groups.map(g=>opt('g:'+g,g)).join('')}</optgroup>
+  <optgroup label="Раздел меню">${d.cats.map(c=>opt('c:'+c.n,c.n)).join('')}</optgroup>
+  <optgroup label="Позиция">${d.items.map(i=>opt('i:'+i.id,i.n)).join('')}</optgroup></select>
+  <div class="row"><span>Показывать гостям</span><label class="tg"><input type="checkbox" ${b.on!==0?'checked':''} onchange="bnOn(${b.id},this.checked)"><span></span></label></div>
+  <button class="btn sm red" onclick="bnDel(${b.id})">Удалить баннер</button></div></details>`;
+}
+function banCard(){
+  const b=DZ.banner;
+  return `<h3 style="margin-bottom:6px">Баннеры на главной</h3><p class="mu" style="margin-bottom:8px">Если баннеров два и больше, гости листают их свайпом. Порядок: сверху вниз — слева направо.</p>
+  ${DZ.banners.map(bnRow).join('')||'<p class="mu">Баннеров нет. Добавьте первый.</p>'}
+  <button class="btn sm" style="margin-top:10px" onclick="bnAdd()">＋ Добавить баннер</button>
+  <label class="l" style="margin-top:16px">Бонусная карточка под баннером</label>
+  <div class="bcv">${BC_VAR.map(([k,t,x])=>`<button class="${(b.bc||'join')==k?'on':''}" onclick="DZ.banner.bc='${k}';dzBanR()"><b>${t}</b><span>${x}</span></button>`).join('')}</div>`;
+}
+function dzSearch(v){DZ.q=v;dzList()}
+function dzView(v){DZ.view=v;dzViewBtns();dzSend()}
+function dzViewBtns(){document.querySelectorAll('.dz-vw button').forEach(b=>b.classList.toggle('on',b.dataset.v==DZ.view))}
+function dzReset(){if(!confirm('Сбросить все неопубликованные изменения?'))return;dzInit();panel()}
+function dzPublish(){
+  if(!confirm('Опубликовать изменения? Их увидят все гости.'))return;
+  const d=dzShop();
+  mut(x=>{
+    const m=new Map(x.items.map(i=>[i.id,i])),ids=d.items.map(i=>i.id),a=ids.map(id=>m.get(id)).filter(Boolean);x.items.forEach(i=>{if(!ids.includes(i.id))a.push(i)});x.items=a;
+    const cn=d.cats.map(c=>c.n),b=cn.map(n=>x.cats.find(c=>c.n==n)).filter(Boolean);x.cats.forEach(c=>{if(!cn.includes(c.n))b.push(c)});x.cats=b;
+    const g=d.groups.filter(g=>x.groups.includes(g));x.groups.forEach(v=>{if(!g.includes(v))g.push(v)});x.groups=g;
+    x.banner={...x.banner,bc:d.banner.bc};x.banners=d.banners;
+    logAct(x,'Владелец','Изменено оформление: порядок позиций и баннер');
+  });
+  touch();dzInit();toast('Опубликовано. Гости увидят изменения в течение минуты');panel();
+}
+function designTab(){
+  if(!DZ)dzInit();
+  const d=dzShop(),b=DZ.banner;
+  setTimeout(()=>{dzList();const f=$('#dz-fr');if(f)f.onload=()=>dzSend()},0);
+  return `<div class="dz"><div class="dz-l">
+  <div id="dz-b">${dzBar()}</div>
+  <div class="card w" id="dz-ban">${banCard()}</div>
+  <h2 style="margin:18px 4px 10px">Порядок позиций</h2>
+  <input type="text" placeholder="Найти позицию или раздел" value="${esc(DZ.q)}" oninput="dzSearch(this.value)" style="border-radius:30px">
+  <div id="dz-list"></div></div>
+  <div class="dz-r"><div class="dz-vw"><button data-v="home" class="${DZ.view=='home'?'on':''}" onclick="dzView('home')">Главная</button><button data-v="menu" class="${DZ.view=='menu'?'on':''}" onclick="dzView('menu')">Меню</button></div>
+  <div class="phone"><iframe id="dz-fr" src="../?preview=1" title="Предпросмотр"></iframe></div>
+  <p class="mu" style="text-align:center;margin-top:8px">Так увидят гости после публикации</p></div></div>`;
+}
+
+/* сотрудники */
+let sf={rows:null,err:''};
+const sfOpen=new Set(),sfTog=(id,o)=>{o?sfOpen.add(id):sfOpen.delete(id)};
+async function sfLoad(){try{sf.rows=(await srvCall('admin/staff')).staff;sf.err=''}catch(e){sf.err=e.message}if(tabNow=='staff'&&!typing())panel()}
+async function sfDo(path,body,ok){try{sf.rows=(await srvCall(path,body)).staff;sf.err='';if(ok)toast(ok)}catch(e){toast(e.message)}panel()}
+function staffTab(){
+  if(!SRV_MODE)return staffTabLocal();
+  if(sf.rows===null){sfLoad();return `<div class="card w"><p class="mu">${sf.err?esc(sf.err):'Загружаем сотрудников…'}</p></div>`}
+  const rows=sf.rows;
+  return `<div class="card w"><h3 style="margin-bottom:6px">Сотрудники</h3>${rows.length?rows.map(s=>`<details ${sfOpen.has(s.id)?'open':''} ontoggle="sfTog(${s.id},this.open)"><summary><span>${esc(s.name)} <span class="mu">· ${esc(s.role)} · ${esc(s.login)}</span></span><span class="pill ${s.active?'p2':'p3'}">${s.active?'доступ открыт':'отключён'}</span></summary>
+  <div style="padding:2px 0 14px"><div class="row"><span>Доступ к панели смены</span><label class="tg"><input type="checkbox" ${s.active?'checked':''} onchange="sfDo('admin/staff/update',{id:${s.id},active:this.checked})"><span></span></label></div>
+  ${[['price','Менять цены'],['stop','Стоп-лист'],['pause','Приостанавливать приём заказов <span class="mu">(экстренная кнопка)</span>'],['bonus','Начисление бонусов <span class="mu">(кнопка «Сканировать QR»)</span>']].map(([k,l])=>`<div class="row"><span>${l}</span><label class="tg"><input type="checkbox" ${s.perms[k]?'checked':''} onchange="sfPerm(${s.id},'${k}',this.checked)"><span></span></label></div>`).join('')}
+  <label class="l">Ссылка для входа</label>${sfLinks[s.id]?`<div style="display:flex;gap:8px"><input type="text" id="lk${s.id}" readonly value="${esc(sfLinks[s.id])}" onclick="this.select()"><button class="btn sm" style="margin-bottom:10px;white-space:nowrap" onclick="sfCopy(${s.id})">Скопировать</button></div><p class="mu" style="margin:-4px 0 10px">Передайте ссылку сотруднику лично. Она работает, пока вы не удалите сотрудника или не выдадите новую ссылку. Сейчас её видно один раз: после обновления страницы скрыта.</p>`:`<p class="mu" style="margin:0 0 8px">Сотрудник открывает панель смены только по личной ссылке. После логина и пароля он подключит код из приложения.</p>`}
+  <button class="btn sm o" style="margin-bottom:12px" onclick="sfLink(${s.id})">${sfLinks[s.id]?'Выдать новую ссылку':'Выдать ссылку'}</button>
+  <label class="l">Новый пароль</label><div style="display:flex;gap:8px"><input type="text" id="np${s.id}" placeholder="Не короче 8 символов" autocomplete="off"><button class="btn sm o" style="margin-bottom:10px;white-space:nowrap" onclick="$('#np${s.id}').value=genPassword()">Сгенерировать</button></div>
+  <button class="btn sm" onclick="sfPw(${s.id})">Сменить пароль</button> <button class="btn sm red" onclick="sfDel(${s.id})">Удалить сотрудника</button></div></details>`).join(''):'<p class="mu">Сотрудников пока нет.</p>'}</div>
+  <div class="card w"><h3 style="margin-bottom:6px">Новый сотрудник</h3><div class="grid2"><input type="text" id="sn" placeholder="Имя" maxlength="30"><select id="sr"><option>Бариста</option><option>Администратор</option></select></div>
+  <input type="text" id="sl" placeholder="Логин для входа (латиницей)" autocapitalize="off" maxlength="30" autocomplete="off"><div style="display:flex;gap:8px"><input type="text" id="sp" placeholder="Пароль, не короче 8 символов" autocomplete="off"><button class="btn sm o" style="margin-bottom:10px;white-space:nowrap" onclick="$('#sp').value=genPassword()">Сгенерировать</button></div>
+  <button class="btn sm" onclick="sfAdd()">Создать сотрудника</button><p class="mu" style="margin-top:10px">Передайте логин и пароль сотруднику лично. Адрес панели смены: <b>/staff/</b>. Отключённый сотрудник сразу выходит из панели на всех устройствах.</p></div>`;
+}
+function sfPerm(id,k,v){const s=sf.rows.find(s=>s.id==id);if(!s)return;sfDo('admin/staff/update',{id,perms:{...s.perms,[k]:v}})}
+function sfPw(id){const v=$('#np'+id).value;if(v.length<8)return toast('Пароль: не короче 8 символов');sfDo('admin/staff/update',{id,password:v},'Пароль изменён')}
+const sfLinks={};
+async function sfLink(id){
+  if(!confirm('Выдать новую ссылку? Прежняя ссылка этого сотрудника перестанет работать, а ему придётся заново подключить код из приложения при входе.'))return;
+  try{const j=await srvCall('admin/staff/link',{id});sfLinks[id]=location.href.replace(/admin\/.*$/,'')+j.path.slice(1);sfOpen.add(id)}catch(e){toast(e.message)}
+  panel();
+}
+function sfCopy(id){
+  const el=$('#lk'+id),v=sfLinks[id];if(!v)return;
+  const ok=()=>toast('Ссылка скопирована');
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v).then(ok,()=>{el.select();document.execCommand('copy');ok()});
+  else{el.select();document.execCommand('copy');ok()}
+}
+function sfDel(id){if(!confirm('Удалить сотрудника?'))return;sfDo('admin/staff/delete',{id},'Удалён')}
+function sfAdd(){
+  const name=$('#sn').value.trim(),lg=$('#sl').value.trim().toLowerCase(),pw=$('#sp').value;
+  if(!name)return toast('Введите имя');if(!/^[a-z0-9._-]{3,30}$/.test(lg))return toast('Логин: латиница и цифры, от 3 знаков');if(pw.length<8)return toast('Пароль: не короче 8 символов');
+  sfDo('admin/staff/create',{name,login:lg,password:pw,role:$('#sr').value,perms:{stop:true}},'Сотрудник создан');
+}
+function staffTabLocal(){
+  return `<div class="card w"><h3 style="margin-bottom:6px">Сотрудники</h3>${S.staff.length?S.staff.map(s=>`<details><summary><span>${esc(s.name)} <span class="mu">· ${esc(s.role)} · ${esc(s.login)}</span></span><span class="pill ${s.active?'p2':'p3'}">${s.active?'доступ открыт':'отключён'}</span></summary>
+  <div style="padding:2px 0 14px"><div class="row"><span>Доступ к панели смены</span><label class="tg"><input type="checkbox" ${s.active?'checked':''} onchange="stf(${s.id},'active')"><span></span></label></div>
+  <div class="row"><span>Менять цены</span><label class="tg"><input type="checkbox" ${s.price?'checked':''} onchange="stf(${s.id},'price')"><span></span></label></div>
+  <div class="row"><span>Стоп-лист</span><label class="tg"><input type="checkbox" ${s.stop?'checked':''} onchange="stf(${s.id},'stop')"><span></span></label></div>
+  <div class="row"><span>Приостанавливать приём заказов <span class="mu">(экстренная кнопка)</span></span><label class="tg"><input type="checkbox" ${s.pause?'checked':''} onchange="stf(${s.id},'pause')"><span></span></label></div>
+  <label class="l">Новый пароль</label><div style="display:flex;gap:8px"><input type="text" id="np${s.id}" placeholder="Не короче 8 символов" autocomplete="off"><button class="btn sm o" style="margin-bottom:10px;white-space:nowrap" onclick="$('#np${s.id}').value=genPassword()">Сгенерировать</button></div>
+  <button class="btn sm" onclick="setStaffPw(${s.id})">Сменить пароль</button> <button class="btn sm red" onclick="delStaff(${s.id})">Удалить сотрудника</button></div></details>`).join(''):'<p class="mu">Сотрудников пока нет.</p>'}</div>
+  <div class="card w"><h3 style="margin-bottom:6px">Новый сотрудник</h3><div class="grid2"><input type="text" id="sn" placeholder="Имя" maxlength="30"><select id="sr"><option>Бариста</option><option>Администратор</option></select></div>
+  <input type="text" id="sl" placeholder="Логин для входа (латиницей)" autocapitalize="off" maxlength="30" autocomplete="off"><div style="display:flex;gap:8px"><input type="text" id="sp" placeholder="Пароль, не короче 8 символов" autocomplete="off"><button class="btn sm o" style="margin-bottom:10px;white-space:nowrap" onclick="$('#sp').value=genPassword()">Сгенерировать</button></div>
+  <button class="btn sm" onclick="addStaff()">Создать сотрудника</button><p class="mu" style="margin-top:10px">Передайте логин и пароль сотруднику лично. Адрес панели смены: <b>/staff/</b></p></div>`;
+}
+function stf(id,k){mut(x=>{const s=x.staff.find(s=>s.id==id);s[k]=!s[k];logAct(x,'Владелец',k=='active'?`${s.name}: ${s.active?'доступ открыт':'доступ закрыт'}`:`${s.name}: права изменены`)});touch();panel()}
+async function setStaffPw(id){
+  const v=$('#np'+id).value;if(v.length<8)return toast('Пароль: не короче 8 символов');
+  const c=await makeCred(v);mut(x=>{const s=x.staff.find(s=>s.id==id);Object.assign(s,c);logAct(x,'Владелец','Сменён пароль: '+s.name)});toast('Пароль изменён');panel();
+}
+function delStaff(id){mut(x=>{const s=x.staff.find(s=>s.id==id);if(s){x.staff=x.staff.filter(s=>s.id!=id);logAct(x,'Владелец','Удалён сотрудник '+s.name)}});panel()}
+async function addStaff(){
+  const name=$('#sn').value.trim(),lg=$('#sl').value.trim().toLowerCase(),pw=$('#sp').value;
+  if(!name)return toast('Введите имя');if(!/^[a-z0-9._-]{3,30}$/.test(lg))return toast('Логин: латиница и цифры, от 3 знаков');
+  if(S.staff.some(s=>s.login.toLowerCase()==lg))return toast('Такой логин уже есть');if(pw.length<8)return toast('Пароль: не короче 8 символов');
+  const c=await makeCred(pw);mut(x=>{x.staff.push({id:Date.now(),name,role:$('#sr').value,login:lg,...c,price:false,stop:true,pause:false,active:true});logAct(x,'Владелец','Добавлен сотрудник '+name)});toast('Сотрудник создан');panel();
+}
+/* настройки */
+function setTab(){
+  const bo=S.bonus,k=S.kitchen||{limit:false,from:9,to:17},pl=placeOf(S);
+  return `<div class="card w"><h3 style="margin-bottom:6px">Приём заказов</h3><div class="row"><span>Принимать заказы только в рабочее время</span><label class="tg"><input type="checkbox" ${pl.limit?'checked':''} onchange="setPlace('limit',this.checked)"><span></span></label></div><div class="grid2"><div><span class="mu">Открытие, часов (МСК)</span><input type="number" min="0" max="23" value="${pl.from}" onchange="setPlace('from',this.value)"></div><div><span class="mu">Закрытие, часов (МСК)</span><input type="number" min="1" max="24" value="${pl.to}" onchange="setPlace('to',this.value)"></div></div><p class="mu">Вне этого времени заказать нельзя. Время московское, не зависит от часов на телефоне гостя.</p>
+  <div class="row" style="margin-top:6px"><span>Заказ только если гость в кофейне (GPS)</span><label class="tg"><input type="checkbox" ${pl.geo?'checked':''} onchange="setPlace('geo',this.checked)"><span></span></label></div><div class="row"><span>Радиус «рядом с кофейней», м</span><input class="pi" type="number" min="30" max="5000" value="${pl.radius}" onchange="setPlace('radius',this.value)"></div><p class="mu">${pl.geo?'Сервер принимает заказ, только если телефон гостя в радиусе от кофейни ('+esc(pl.addr)+').':'<b>Проверка выключена:</b> заказать и оплатить на кассе можно из любого места. Включите обратно, когда GPS снова заработает.'}</p></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Время работы кухни</h3><div class="row"><span>Ограничивать заказ блюд по времени</span><label class="tg"><input type="checkbox" ${k.limit?'checked':''} onchange="setKitchen('limit',this.checked)"><span></span></label></div><div class="grid2"><div><span class="mu">С, часов (МСК)</span><input type="number" min="0" max="23" value="${k.from}" onchange="setKitchen('from',this.value)"></div><div><span class="mu">До, часов (МСК)</span><input type="number" min="1" max="24" value="${k.to}" onchange="setKitchen('to',this.value)"></div></div><p class="mu">Блюда из разделов кухни доступны гостям только в это время.</p></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Бонусная система</h3>
+  ${bo.names.map((n,i)=>`<div class="row"><span>Уровень ${i+1}: название</span><input class="pi" type="text" maxlength="20" value="${esc(n)}" style="width:150px" onchange="setBonusName(${i},this.value)"></div>
+  <div class="row"><span>«${esc(n)}»: начисление, %</span><input class="pi" type="number" min="0" max="30" value="${bo.rates[i]}" onchange="setBonus('rates',${i},this.value)"></div>${i?`<div class="row"><span>«${esc(n)}»: порог, ₽ потрачено</span><input class="pi" type="number" min="0" value="${bo.thresholds[i]}" onchange="setBonus('thresholds',${i},this.value)"></div>`:''}`).join('')}
+  ${[0,1,2].map(i=>`<div class="row"><span>Скидка за бонусы, вариант ${i+1}, % от чека</span><input class="pi" type="number" min="0" max="100" value="${(bo.steps||[5,10,15])[i]||''}" onchange="setStep(${i},this.value)"></div>`).join('')}
+  <p class="mu">Гость выбирает один вариант при заказе, если хватает бонусов. Списывается ровно стоимость скидки, округлённая вниз до рубля. За заказ со списанием новые бонусы не начисляются. Всё, что вы здесь меняете, само меняется в приложении, частых вопросах и условиях карты. Чтобы убрать вариант, поставьте 0. В кассе заведите скидки с такими же процентами.</p>
+  <div class="row"><span>Приветственный бонус</span><input class="pi" type="number" min="0" value="${bo.welcome}" onchange="setBonus('welcome',0,this.value)"></div>
+  <div class="row"><span>Подарок на день рождения, бонусов</span><input class="pi" type="number" min="0" value="${bo.birthday==null?100:bo.birthday}" onchange="setBonus('birthday',0,this.value)"></div>
+  <p class="mu">Начисляется один раз в год в день рождения гостя, когда он откроет приложение. Если гость 30 дней ничего не покупает, его уровень сбрасывается до первого, бонусы при этом не сгорают.</p></div>`;
+}
+function setPlace(k,v){mut(x=>{x.place={...PLACE_DEF,...(x.place||{})};if(k=='limit'||k=='geo')x.place[k]=!!v;else if(k=='radius')x.place.radius=Math.max(30,Math.min(5000,Math.round(+v)||150));else x.place[k]=Math.max(k=='to'?1:0,Math.min(k=='to'?24:23,Math.round(+v)||0));logAct(x,'Владелец',k=='geo'?(v?'Включена проверка геопозиции гостей':'Выключена проверка геопозиции гостей'):'Изменены настройки приёма заказов')});toast('Сохранено');touch();panel()}
+function setKitchen(k,v){mut(x=>{x.kitchen=x.kitchen||{limit:true,from:9,to:17};if(k=='limit')x.kitchen.limit=!!v;else x.kitchen[k]=Math.max(0,Math.min(24,Math.round(+v)||0));logAct(x,'Владелец','Изменено время работы кухни')});toast('Сохранено');touch();panel()}
+function setAltMilks(v){const a=v.split(',').map(s=>s.trim()).filter(Boolean);if(!a.length)return toast('Нужен хотя бы один вид');mut(x=>{x.mods.altMilks=a;logAct(x,'Владелец','Изменены виды альтернативного молока')});toast('Сохранено');touch()}
+function setMod(t,i,v){v=Math.max(0,Math.round(+v)||0);const nm0=t=='syrup'?'сиропа':'«'+S.mods.extras[i].n+'»',old0=t=='syrup'?S.mods.syrupP:S.mods.extras[i].p;if(v===old0)return panel();mut(x=>{const m=x.mods;if(t=='syrup')m.syrupP=v;else m.extras[i].p=v;logAct(x,'Владелец','Изменена цена добавки')});toast('Сохранено');touch()}
+function setBonusName(i,v){v=String(v).trim().slice(0,20);if(!v)return panel();if(!confirm('Изменить условия бонусной программы?'))return panel();mut(x=>{x.bonus.names[i]=v;logAct(x,'Владелец','Изменено название уровня бонусной программы: '+v)});toast('Сохранено');touch();panel()}
+function setStep(i,v){
+  const a=[...(S.bonus.steps||[5,10,15])];a[i]=Math.max(0,Math.min(100,Math.round(+v)||0));
+  const st=[...new Set(a.filter(Boolean))].sort((x,y)=>x-y);
+  if(!st.length){toast('Нужен хотя бы один вариант скидки');return panel()}
+  if(!confirm('Изменить скидки за бонусы: '+st.join(', ')+'%?'))return panel();
+  mut(x=>{x.bonus.steps=st;delete x.bonus.maxPay;logAct(x,'Владелец','Изменены скидки за бонусы: '+st.join(', ')+'%')});toast('Сохранено');touch();panel()
+}
+function setBonus(k,i,v){v=Math.max(0,Math.round(+v)||0);if(!confirm('Изменить условия бонусной программы?'))return panel();mut(x=>{if(Array.isArray(x.bonus[k]))x.bonus[k][i]=v;else x.bonus[k]=v;logAct(x,'Владелец',k=='birthday'?'Подарок на день рождения: '+v+' бонусов':'Изменены условия бонусов')});toast('Сохранено');touch();
+}
+
+/* ---------- клиенты ---------- */
+const API=(window.LC_API||'').replace(/\/$/,'');
+let srvAvail=SRV_MODE||!!API;
+fetch(API+'/api/ping').then(r=>r.ok&&r.json()).then(j=>{if(j&&j.ok&&!srvAvail){srvAvail=true;if(typeof authed!=='undefined'&&authed&&tabNow=='clients')panel()}}).catch(()=>{});
+let cl={rows:null,err:'',busy:false,q:'',srv:null,sort:'new',edit:null,mode:'delta',page:1,per:10,sp:'d'};
+async function srvCall(path,body,tok){
+  const r=await fetch(API+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(tok||srvTok()?{Authorization:'Bearer '+(tok||srvTok())}:{})},body:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||j.ok===false){const e=new Error(j.error||'Ошибка сервера');e.status=r.status;e.code=j.code;if(r.status==401&&SRV_MODE&&authed&&tok===undefined)setTimeout(logout,0);throw e}
+  return j;
+}
+async function clLoad(){
+  if(!srvAvail||!srvTok())return;cl.busy=true;cl.err='';
+  try{cl.srv=await srvCall('admin/clients');cl.rows=cl.srv.clients}
+  catch(e){cl.err=e.message;if(e.status==401||e.status==403){try{localStorage.removeItem(SRVK)}catch(x){}}}
+  cl.busy=false;if(tabNow=='clients'&&!typing())panel();
+}
+async function clLogin(){
+  const l=$('#cl-l').value.trim(),p=$('#cl-p').value;if(!l||!p){cl.err='Введите логин и пароль';return panel()}
+  try{const j=await srvCall('staff/login',{login:l,password:p});if(j.staff.role!='Владелец'){cl.err='Нужна учётная запись владельца';return panel()}
+    localStorage.setItem(SRVK,j.token);cl.err='';stt.d=null;clLoad();if(tabNow!='clients')panel()}catch(e){cl.err=e.message;panel()}
+}
+function clOut(){try{localStorage.removeItem(SRVK)}catch(e){};stt.d=null;cl={rows:null,err:'',busy:false,q:'',srv:null};panel()}
+function clientRows(){
+  if(srvAvail&&srvTok())return cl.rows||[];
+  const lv=c=>{const k=(c.total>0&&Date.now()-(c.last||c.since)>30*864e5)?0:S.bonus.thresholds.reduce((a,t,i)=>c.total>=t?i:a,0);return S.bonus.names[k]};
+  return Object.values(S.clients||{}).map(c=>({name:c.name,phone:c.phone,bonus:c.bonus,level:lv(c),since:c.since,last:c.last,birth:c.birth})).sort((a,b)=>b.since-a.since);
+}
+const dmy=t=>t?new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'}):'нет заказов';
+/* запросы на смену номера: бариста оформляет, владелец меняет номер здесь */
+let phq={pending:[],done:[],at:0,busy:false,err:''};
+async function phLoad(){
+  if(!srvAvail||!srvTok()||phq.busy)return;phq.busy=true;
+  try{const j=await srvCall('admin/phone-requests');const had=phq.pending.length;phq.pending=j.pending;phq.done=j.done;phq.err='';if(had!==j.pending.length&&!typing()&&['clients'].includes(tabNow))panel();else if(had!==j.pending.length)touch()}
+  catch(e){phq.err=e.message}
+  phq.busy=false;phq.at=Date.now();
+}
+async function phDo(id,action){
+  const r=phq.pending.find(x=>x.id==id);if(!r)return;
+  if(!confirm(action=='apply'?`Сменить номер гостя ${r.name}?\n${r.oldPhone} → ${r.newPhone}\nВход по SMS будет только на новый номер.`:`Отклонить запрос на смену номера гостя ${r.name}?`))return;
+  try{await srvCall('admin/phone-requests/resolve',{id,action});toast(action=='apply'?'Номер изменён':'Запрос отклонён');phq.at=0;await phLoad();if(typeof clLoad=='function'&&action=='apply'){cl.rows=null}panel()}
+  catch(e){toast(e.message)}
+}
+const phTime=t=>new Date(t).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function phCard(){
+  if(!srvAvail||!srvTok())return '';
+  if(Date.now()-phq.at>20000&&!phq.busy)setTimeout(phLoad,0);
+  if(!phq.pending.length&&!phq.done.length)return '';
+  return `<div class="card w"${phq.pending.length?' style="border:2px solid var(--wine)"':''}><h3 style="margin-bottom:6px">Запросы на смену номера${phq.pending.length?` <span class="pill p1">${phq.pending.length}</span>`:''}</h3>
+  ${phq.pending.length?phq.pending.map(r=>`<div style="padding:10px 0;border-top:1px solid var(--ln)"><b style="font-weight:600">${esc(r.name)}</b><div class="mu">${esc(r.oldPhone)} → <b>${esc(r.newPhone)}</b></div><div class="mu">Запрос от ${esc(r.by)}, ${phTime(r.t)}. Бариста видел гостя лично.</div>
+  <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" onclick="phDo(${r.id},'apply')">Сменить номер</button><button class="btn o sm" onclick="phDo(${r.id},'reject')">Отклонить</button></div></div>`).join(''):'<p class="mu">Новых запросов нет</p>'}
+  ${phq.done.length?`<div class="mu" style="margin-top:10px">Последние решения:</div>`+phq.done.slice(0,5).map(r=>`<div class="mu" style="padding:3px 0">${r.status=='done'?'✓':'✕'} ${esc(r.name)} · ${esc(r.newPhone)} · ${phTime(r.resolvedAt||r.t)}</div>`).join(''):''}</div>`;
+}
+function clientsTab(){
+  const srvOn=srvAvail,authedSrv=srvOn&&!!srvTok();
+  if(authedSrv&&cl.rows===null&&!cl.busy)clLoad();
+  let top=phCard();
+  if(srvOn&&!authedSrv)return srvCard('Клиенты',cl.err);
+  const all=clientRows();
+  if(all===null)return `<div class="card w"><p class="mu">${cl.err?esc(cl.err):'Загружаем клиентов…'}</p></div>`;
+  const q=cl.q.trim().toLowerCase(),rows=q?all.filter(c=>(c.name+' '+c.phone).toLowerCase().includes(q)):all;
+  const tot=all.reduce((a,c)=>a+c.bonus,0);
+  return top+clStats(all)+`<div class="kpi"><div><span>Клиентов</span><b>${all.length}</b></div><div><span>Бонусов у клиентов</span><b>${tot.toLocaleString('ru-RU')}</b></div><div><span>В среднем на клиента</span><b>${all.length?Math.round(tot/all.length):0}</b></div></div>
+  <div class="card w"><h3 style="margin-bottom:8px">Все клиенты</h3>
+  <input type="text" id="cl-q" placeholder="Поиск по имени или телефону" value="${esc(cl.q)}" oninput="cl.q=this.value;cl.page=1;clFilter()">
+  <select id="cl-s" onchange="cl.sort=this.value;cl.page=1;clRedraw()" style="margin-bottom:8px">${Object.entries(CL_SORT).map(([k,v])=>`<option value="${k}"${cl.sort==k?' selected':''}>${v[0]}</option>`).join('')}</select>
+  <div id="cl-list">${clList(clView())}</div><div id="cl-pg">${clPg()}</div>
+  <p class="mu">${authedSrv?'Данные с сервера.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm o" onclick="clLoad()">Обновить</button>'+(SRV_MODE?'':'<button class="btn sm o" onclick="clOut()">Выйти из сервера</button>')+'</div><p class="mu" style="display:none">':'Тестовый режим: видны карты, созданные в этом браузере. С включённым сервером здесь будут все клиенты.'}</p>${cl.err?`<p class="err">${esc(cl.err)}</p>`:''}</div>`;
+}
+function clStats(all){
+  const DAY=864e5,sod=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()},td=sod(Date.now()),since=c=>c.since||0;
+  const n=d=>all.filter(c=>since(c)>=td-(d-1)*DAY).length,act=all.filter(c=>c.last&&Date.now()-c.last<30*DAY).length;
+  let buckets=[];
+  if(cl.sp=='d')for(let i=13;i>=0;i--){const a=td-i*DAY;buckets.push([new Date(a).toLocaleDateString('ru-RU',{day:'numeric',month:'numeric'}),a,a+DAY])}
+  else if(cl.sp=='w'){const dow=(new Date(td).getDay()+6)%7,mon=td-dow*DAY;for(let i=11;i>=0;i--){const a=mon-i*7*DAY;buckets.push([new Date(a).toLocaleDateString('ru-RU',{day:'numeric',month:'numeric'}),a,a+7*DAY])}}
+  else{const now=new Date();for(let i=11;i>=0;i--){const a=new Date(now.getFullYear(),now.getMonth()-i,1),b=new Date(now.getFullYear(),now.getMonth()-i+1,1);buckets.push([a.toLocaleDateString('ru-RU',{month:'short'}),a.getTime(),b.getTime()])}}
+  const vals=buckets.map(([l,a,b])=>all.filter(c=>since(c)>=a&&since(c)<b).length),mx=Math.max(1,...vals);
+  return `<div class="kpi"><div><span>Новых сегодня</span><b>${n(1)}</b></div><div><span>За 7 дней</span><b>${n(7)}</b></div><div><span>За 30 дней</span><b>${n(30)}</b></div><div><span>Заказывали за 30 дней</span><b>${act}</b></div></div>
+  <div class="card w"><h3 style="margin-bottom:8px">Новые клиенты</h3>
+  <div class="nav" style="margin-bottom:10px">${[['d','14 дней'],['w','12 недель'],['m','12 месяцев']].map(([k,l])=>`<button class="${cl.sp==k?'on':''}" onclick="cl.sp='${k}';panel()">${l}</button>`).join('')}</div>
+  <div class="nbs">${buckets.map(([l],i)=>`<div class="nb"><b>${vals[i]||''}</b><i style="height:${Math.round(vals[i]/mx*100)}%"></i><span>${l}</span></div>`).join('')}</div>
+  <p class="mu" style="margin-top:8px">Всего за период: ${vals.reduce((a,b)=>a+b,0)}. Считается по дате создания карты.</p></div>`;
+}
+const CL_SORT={new:['Новые сначала',(a,b)=>b.since-a.since],orders:['Чаще заказывают',(a,b)=>(b.orders||0)-(a.orders||0)||(b.spent||0)-(a.spent||0)],spent:['Больше потратили',(a,b)=>(b.spent||0)-(a.spent||0)],bonus:['Больше бонусов',(a,b)=>b.bonus-a.bonus],last:['Недавний заказ',(a,b)=>(b.last||0)-(a.last||0)]};
+function clView(){const a=clientRows()||[],q=cl.q.trim().toLowerCase();return(q?a.filter(c=>(c.name+' '+c.phone).toLowerCase().includes(q)):a).slice().sort(CL_SORT[cl.sort][1])}
+function clList(rows){
+  const srv=srvAvail&&!!srvTok();rows=clPage(rows);
+  return rows.length?rows.map(c=>`<div class="ccl"><div class="ccl-h"><div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div class="mu">${esc(c.phone)}</div></div><div class="ccl-b"><b>${c.bonus.toLocaleString('ru-RU')}</b><span class="mu">бонусов</span></div></div>
+  <div class="ccl-m"><span class="cc">«${esc(c.level)}»</span>${srv?`<span class="cc">заказов: ${c.orders||0}</span><span class="cc">потратил: ${(c.spent||0).toLocaleString('ru-RU')} ₽</span>`:''}<span class="cc">последний заказ: ${dmy(c.last)}</span></div>
+  ${srv?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm o" style="margin:0" onclick="clEdit(${c.id})">${cl.edit===c.id?'Закрыть':'Изменить бонусы'}</button><button class="btn sm red" style="margin:0" onclick="clDelOpen(${c.id})">${cl.del===c.id?'Скрыть':'Удалить данные клиента'}</button></div>`:''}
+  ${srv&&cl.del===c.id?`<div class="ccl-e" style="border-color:#66011966"><b style="color:#660119">Удаление данных по заявлению клиента</b><p class="mu" style="margin:6px 0">Будут безвозвратно удалены: имя, телефон, дата рождения, бонусы, история и вход в приложение. В журнале согласий останется только факт отзыва. Отменить это нельзя.</p>
+    <p style="margin-bottom:6px">Чтобы подтвердить, введите вручную: <b>Удалить ${esc(c.name)}</b></p>
+    <input type="text" id="cl-del" autocomplete="off" placeholder="Удалить ${esc(c.name)}" oninput="clDelChk(${c.id},this.value)">
+    <div style="display:flex;gap:8px"><button class="btn sm red" id="cl-delb" style="flex:1" disabled onclick="clDelDo(${c.id})">Удалить навсегда</button><button class="btn sm o" onclick="cl.del=null;clRedraw()">Отмена</button></div></div>`:''}
+  ${srv&&cl.edit===c.id?`<div class="ccl-e">
+    <div class="nav" style="margin-bottom:10px"><button class="${cl.mode=='delta'?'on':''}" onclick="cl.mode='delta';clRedraw()">Добавить / убавить</button><button class="${cl.mode=='set'?'on':''}" onclick="cl.mode='set';clRedraw()">Задать баланс</button></div>
+    <div class="mu" style="margin-bottom:6px">Сейчас на балансе: <b>${c.bonus}</b></div>
+    <input type="number" id="cl-v" inputmode="numeric" placeholder="${cl.mode=='delta'?'Например 100 или -50':'Новый баланс'}">
+    ${cl.mode=='delta'?`<div class="qk">${[-100,-50,50,100].map(n=>`<button class="btn sm o" onclick="$('#cl-v').value=${n}">${n>0?'+':'−'}${Math.abs(n)}</button>`).join('')}</div>`:''}
+    <input type="text" id="cl-r" maxlength="80" placeholder="Причина (увидит клиент в истории)">
+    <div style="display:flex;gap:8px"><button class="btn sm" style="flex:1" onclick="clApply(${c.id})">Применить</button><button class="btn sm o" onclick="cl.edit=null;clRedraw()">Отмена</button></div></div>`:''}</div>`).join(''):'<p class="mu">Никого не найдено</p>'}
+const clPage=rows=>{const pages=Math.max(1,Math.ceil(rows.length/cl.per));if(cl.page>pages)cl.page=pages;return rows.slice((cl.page-1)*cl.per,cl.page*cl.per)};
+function clPg(){const n=clView().length,pages=Math.max(1,Math.ceil(n/cl.per));return `<p class="mu" style="margin:8px 0 0">Показано ${n?(cl.page-1)*cl.per+1:0}–${Math.min(n,cl.page*cl.per)} из ${n}</p>`+pager(cl.page,pages,'clGo')}
+function clGo(n){cl.page=n;cl.edit=null;clRedraw();const e=$('#cl-q');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})}
+function clRedraw(){const l=$('#cl-list');if(l)l.innerHTML=clList(clView());const g=$('#cl-pg');if(g)g.innerHTML=clPg()}
+function clFilter(){clRedraw()}
+const delNorm=x=>String(x||'').trim().replace(/\s+/g,' ').toLowerCase();
+function clDelOpen(id){cl.del=cl.del===id?null:id;cl.edit=null;clRedraw()}
+function clDelChk(id,v){const c=(clientRows()||[]).find(x=>x.id===id),b=$('#cl-delb');if(b)b.disabled=!c||delNorm(v)!==delNorm('Удалить '+c.name)}
+async function clDelDo(id){
+  const c=(clientRows()||[]).find(x=>x.id===id),v=$('#cl-del').value;if(!c||delNorm(v)!==delNorm('Удалить '+c.name))return toast('Текст подтверждения не совпал');
+  try{await srvCall('admin/clients/erase',{id,confirm:v});cl.del=null;toast('Данные клиента удалены');CS.rows=null;await clLoad()}catch(e){toast(e.message)}
+}
+function clEdit(id){cl.edit=cl.edit===id?null:id;clRedraw()}
+async function clApply(id){
+  const v=$('#cl-v').value.trim(),r=$('#cl-r').value.trim();if(v===''||isNaN(+v))return toast('Введите число');
+  const c=(clientRows()||[]).find(x=>x.id===id);
+  if(cl.mode=='delta'&&c&&c.bonus+Math.round(+v)<0)return toast('Нельзя списать больше, чем есть');
+  if(!confirm(cl.mode=='delta'?`${+v>0?'Начислить':'Списать'} ${Math.abs(Math.round(+v))} бонусов клиенту ${c?c.name:''}?`:`Установить баланс ${Math.round(+v)} клиенту ${c?c.name:''}?`))return;
+  try{const j=await srvCall('admin/bonus',cl.mode=='delta'?{id,delta:+v,reason:r}:{id,set:+v,reason:r});
+    mut(x=>logAct(x,'Владелец',`Бонусы клиента ${c?c.name:id}: ${j.delta>0?'+':''}${j.delta} (теперь ${j.bonus})${r?' — '+r:''}`));
+    toast('Готово: баланс '+j.bonus);cl.edit=null;await clLoad()}catch(e){toast(e.message)}
+}
+/* новости: уведомления гостям */
+let nw={rows:null,err:'',busy:false};
+async function nwLoad(){
+  try{const r=await fetch(API+'/api/news');const j=await r.json();nw.rows=j.news||[];nw.err=''}catch(e){nw.err='Нет связи с сервером'}
+  if(tabNow=='news'&&!typing())panel();
+}
+function newsTab(){
+  if(!srvAvail)return `<div class="card w"><h3 style="margin-bottom:6px">Новости</h3><p class="mu">Уведомления гостям работают только с подключённым сервером.</p></div>`;
+  if(!srvTok())return srvCard('Новости',cl.err);
+  if(nw.rows===null){nwLoad();return `<div class="card w"><p class="mu">Загружаем…</p></div>`}
+  const fd=t=>new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+', '+hm(t);
+  return `<div class="card w"><h3 style="margin-bottom:6px">Новое уведомление</h3>
+  <p class="mu" style="margin-bottom:10px">Гости увидят его в разделе «Уведомления» (колокольчик на главной), а у колокольчика появится точка. Уведомление видно только внутри приложения, на телефон оно не приходит. Например: новый напиток, график работы.</p>
+  <input type="text" id="nw-t" maxlength="60" placeholder="Заголовок, например: Новинка — пряный раф">
+  <textarea id="nw-b" maxlength="300" rows="3" placeholder="Текст (до 300 символов), можно оставить пустым"></textarea>
+  <div class="row" style="padding:2px 0 8px;gap:8px;flex-wrap:wrap"><button class="btn sm o" type="button" onclick="nwName()">Вставить {имя}</button><span class="mu" style="flex:1;min-width:200px">Вместо {имя} у держателей бонусной карты подставится их настоящее имя, у остальных оно пропадёт: «{имя}, хотите выпить кофе?» → «Хотите выпить кофе?»</span></div>
+  <div id="nw-pv">${nwPreview()}</div>
+  ${nw.err?`<p class="err">${esc(nw.err)}</p>`:''}
+  <button class="btn full" onclick="nwSend()"${nw.busy?' disabled':''}>Опубликовать</button></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Опубликованные</h3>
+  ${nw.rows.length?nw.rows.map(n=>`<div class="row" style="align-items:flex-start"><span style="flex:1;min-width:0"><b>${esc(n.title)}</b>${n.body?`<div class="mu" style="color:var(--ink)">${esc(n.body)}</div>`:''}<div class="mu">${fd(n.t)}</div></span><button class="btn sm red" onclick="nwDel(${n.id})">Удалить</button></div>`).join(''):'<p class="mu">Пока ничего не опубликовано</p>'}</div>`;
+}
+/* подстановка имени: та же логика, что на сервере */
+const nwCap=t=>t.replace(/^(\s*)(\S)/,(m,a,c)=>a+c.toUpperCase());
+function nwPers(t,name){
+  t=String(t||'');const re='\\{\\s*(?:имя|name)\\s*\\}';
+  if(name)return t.replace(new RegExp(re,'gi'),name);
+  return nwCap(t.replace(new RegExp(re+'\\s*[,:;—–-]\\s*','gi'),'').replace(new RegExp('\\s*[,—–-]?\\s*'+re,'gi'),'').replace(/\\s{2,}/g,' ').trim());
+}
+let nwSample='Богдан';
+function nwNote(title,body,tag){
+  return `<div style="flex:1;min-width:210px;max-width:340px"><div class="mu" style="margin-bottom:6px;font-weight:700;color:var(--ink)">${tag}</div>
+  <div style="background:#e6e0cf;border-radius:26px;padding:14px 12px 22px">
+    <div style="display:flex;gap:10px;align-items:flex-start;background:#fdf7e8;color:#660119;border-radius:22px;padding:12px 14px;box-shadow:0 10px 30px #66011940">
+      <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#660119;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 24 24" style="width:20px;height:20px;stroke:#fdf7e8;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4z"/><path d="M10 21h4"/></svg></span>
+      <div style="min-width:0"><div style="font-size:11px;opacity:.6;letter-spacing:.4px;margin-bottom:2px">БЕЗПОВОДА</div><div style="font-weight:700;font-size:15px;word-wrap:break-word">${esc(title||'Заголовок уведомления')}</div>${body?`<div style="font-size:14px;line-height:1.3;word-wrap:break-word">${esc(body)}</div>`:''}</div>
+    </div></div></div>`;
+}
+function nwPreview(){
+  const t=($('#nw-t')&&$('#nw-t').value)||'',b=($('#nw-b')&&$('#nw-b').value)||'',nm=nwSample.trim();
+  return `<div class="mu" style="margin:4px 0 8px;font-weight:700;color:var(--ink)">Так уведомление появится сверху в приложении и затем останется в колокольчике</div>
+  <div style="display:flex;gap:14px;flex-wrap:wrap">${nwNote(nwPers(t,nm||'Богдан'),nwPers(b,nm||'Богдан'),'С бонусной картой'+(nm?'':''),'')}${nwNote(nwPers(t,''),nwPers(b,''),'Без бонусной карты','')}</div>
+  <label class="mu" style="display:flex;gap:8px;align-items:center;margin:8px 0 12px">Пример имени: <input type="text" id="nw-n" value="${esc(nwSample)}" maxlength="20" style="width:140px;margin:0" oninput="nwSample=this.value;nwPv()"></label>`;
+}
+function nwPv(){const e=$('#nw-pv'),n=document.activeElement&&document.activeElement.id=='nw-n';if(!e)return;const keep=n?$('#nw-n').selectionStart:0;e.innerHTML=nwPreview();if(n){const i=$('#nw-n');i.focus();i.setSelectionRange(keep,keep)}}
+function nwName(){const t=$('#nw-t');const el=(document.activeElement&&document.activeElement.id=='nw-b')?$('#nw-b'):t;const a=el.selectionStart||0;el.value=el.value.slice(0,a)+'{имя}'+el.value.slice(el.selectionEnd||a);el.focus();el.setSelectionRange(a+5,a+5);nwPv()}
+document.addEventListener('input',e=>{if(e.target&&(e.target.id=='nw-t'||e.target.id=='nw-b'))nwPv()});
+async function nwSend(){
+  const t=$('#nw-t').value.trim(),b=$('#nw-b').value.trim();
+  if(t.length<2){nw.err='Введите заголовок';return panel()}
+  if(!confirm('Опубликовать в приложении для всех гостей?\n\n'+nwPers(t,'')+(/\{\s*(имя|name)\s*\}/i.test(t+b)?'\n\n(у владельцев бонусной карты в уведомление подставится имя)':'')))return;
+  nw.busy=true;nw.err='';
+  try{await srvCall('admin/news/add',{title:t,body:b});mut(x=>logAct(x,'Владелец','Новость в приложении: '+t));toast('Опубликовано');nw.rows=null}
+  catch(e){nw.err=e.message;if(e.status==401||e.status==403)try{localStorage.removeItem(SRVK)}catch(x){}}
+  nw.busy=false;panel();
+}
+async function nwDel(id){
+  if(!confirm('Удалить уведомление?'))return;
+  try{await srvCall('admin/news/delete',{id});nw.rows=null;panel()}catch(e){toast(e.message)}
+}
+/* журнал */
+let lgs={rows:null,page:1,pages:1,total:0,q:'',per:20,at:0,t:0};
+const pager=(page,pages,fn)=>{
+  if(pages<=1)return '';
+  const set=new Set([1,pages,page-1,page,page+1]);if(page<=3)[2,3].forEach(n=>set.add(n));if(page>=pages-2)[pages-1,pages-2].forEach(n=>set.add(n));
+  const ns=[...set].filter(n=>n>=1&&n<=pages).sort((a,b)=>a-b);let out='',prev=0;
+  ns.forEach(n=>{if(n-prev>1)out+='<span class="pg-d">…</span>';out+=`<button class="${n==page?'on':''}" onclick="${fn}(${n})">${n}</button>`;prev=n});
+  return `<div class="pg"><button ${page<=1?'disabled':''} onclick="${fn}(${page-1})">‹</button>${out}<button ${page>=pages?'disabled':''} onclick="${fn}(${page+1})">›</button></div>`;
+};
+async function lgLoad(pg){
+  if(pg)lgs.page=pg;
+  try{const j=await srvCall('admin/log',{page:lgs.page,per:lgs.per,q:lgs.q});lgs.rows=j.log;lgs.page=j.page;lgs.pages=j.pages;lgs.total=j.total}catch(e){lgs.rows=lgs.rows||[]}
+  lgs.at=Date.now();lgDraw();
+}
+const lgRow=l=>`<div class="row"><span><b>${esc(l.who)}</b><div class="mu">${esc(l.text)}</div></span><span class="mu" style="white-space:nowrap">${new Date(l.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}, ${hm(l.t)}</span></div>`;
+function lgDraw(){
+  const l=$('#lg-list');if(!l)return;const L=lgs.rows||[];
+  l.innerHTML=(L.length?L.map(lgRow).join(''):`<p class="mu">${lgs.q?'Ничего не найдено':'Пока пусто'}</p>`);
+  $('#lg-pg').innerHTML=pager(lgs.page,lgs.pages,'lgLoad');$('#lg-c').textContent=lgs.total?`Записей: ${lgs.total}`:'';
+}
+function lgSearch(v){lgs.q=v;lgs.page=1;clearTimeout(lgs.t);lgs.t=setTimeout(lgLoad,300)}
+function lgPer(v){lgs.per=+v;lgs.page=1;lgLoad()}
+function logTab(){
+  if(SRV_MODE){
+    if(lgs.rows===null||Date.now()-lgs.at>15000)setTimeout(lgLoad,0);
+    return `<div class="card w"><h3 style="margin-bottom:8px">Журнал действий</h3>
+    <div class="grid2"><input type="text" placeholder="Поиск по журналу" value="${esc(lgs.q)}" oninput="lgSearch(this.value)"><select onchange="lgPer(this.value)">${[20,30,50].map(n=>`<option value="${n}" ${lgs.per==n?'selected':''}>По ${n} на странице</option>`).join('')}</select></div>
+    <div id="lg-list">${lgs.rows?(lgs.rows.length?lgs.rows.map(lgRow).join(''):`<p class="mu">${lgs.q?'Ничего не найдено':'Пока пусто'}</p>`):'<p class="mu">Загружаем…</p>'}</div><div id="lg-pg">${pager(lgs.page,lgs.pages,'lgLoad')}</div><p class="mu" id="lg-c">${lgs.total?'Записей: '+lgs.total:''}</p></div>`;
+  }
+  return `<div class="card w"><h3 style="margin-bottom:6px">Журнал действий</h3>${S.log.length?S.log.slice(0,60).map(lgRow).join(''):'<p class="mu">Пока пусто. Здесь видно, кто и что менял.</p>'}</div>`;
+}
+/* смена: продажи за день → список для Restik POS и расход продуктов (расчёт на сервере) */
+let sh={date:'',d:null,err:'',at:0,busy:false,q:'',kind:'',dish:'',up:[],upBusy:false,pick:null,pq:'',pres:[],pall:false,pmult:'1',t:0,drag:false};
+const shU={GRAM:['г','кг'],MILLILITER:['мл','л'],UNIT:['шт','']};
+const shN=(v,d=0)=>(+v).toLocaleString('ru-RU',{maximumFractionDigits:d});
+const shQ=(v,u)=>{const x=shU[u]||['',''];const b=shN(v,u=='UNIT'?3:0)+' '+x[0];return x[1]&&Math.abs(v)>=1000?b+' <span class="mu">('+shN(v/1000,3)+' '+x[1]+')</span>':b};
+const shDt=t=>new Date(t).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const shDay=d=>{const[y,m,dd]=d.split('-');return dd+'.'+m+'.'+y};
+async function shLoad(){
+  if(sh.busy)return;sh.busy=true;
+  try{const j=await srvCall('shift/get',{date:sh.date});sh.d=j;if(!sh.date)sh.date=j.date;sh.err=''}
+  catch(e){sh.err=e.message}
+  sh.busy=false;sh.at=Date.now();if(tabNow=='shift'&&!typing())panel();
+}
+function shDate(v){if(!v)return;sh.date=v;sh.pick=null;sh.d=null;shLoad();panel()}
+const b64=buf=>{let s='';const a=new Uint8Array(buf);for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)};
+async function shFiles(fl){
+  fl=[...fl];if(!fl.length||sh.upBusy)return;sh.upBusy=true;sh.up=[];panel();
+  for(const f of fl){
+    if(f.size>20e6){sh.up.push({name:f.name,err:'Файл больше 20 МБ'});continue}
+    try{const j=await srvCall('shift/upload',{name:f.name,data:b64(await f.arrayBuffer()),kind:sh.kind,dish:sh.dish});sh.up.push({name:f.name,msg:j.message,warn:j.warnings||[],dup:j.dup})}
+    catch(e){sh.up.push({name:f.name,err:e.message})}
+  }
+  sh.upBusy=false;sh.dish='';sh.busy=false;await shLoad();panel();
+}
+function shPickOpen(src,i){const same=sh.pick&&sh.pick.src==src&&sh.pick.i==i;sh.pick=same?null:{src,i};sh.pq='';sh.pres=[];sh.pall=false;sh.pmult='1';panel();if(sh.pick)shSearch('',true)}
+function shSearch(v,now){sh.pq=v;clearTimeout(sh.t);sh.t=setTimeout(async()=>{try{sh.pres=(await srvCall('shift/products',{q:v})).products}catch(e){sh.pres=[]}const el=$('#sh-pres');if(el)el.innerHTML=shRes()},now?0:250)}
+const shRes=()=>sh.pres.length?sh.pres.map(p=>`<button class="btn o sm" style="margin:0 6px 6px 0;text-align:left" onclick="shSave(${p.id})">${esc(p.name)}${p.category?` <span class="mu">· ${esc(p.category)}</span>`:''}</button>`).join(''):`<p class="mu">${sh.pq?'Ничего не найдено':'В Restik пока нет позиций: загрузите файл остатков'}</p>`;
+const shRow=src=>{const d=sh.d,r=src.src=='u'?d.unmapped[src.i]:d.sales[src.i];return r};
+async function shSave(pid){
+  const r=shRow(sh.pick);if(!r)return;
+  try{await srvCall('shift/map',{item:r.item,variant:r.variant,product:pid,mult:sh.pmult,all:sh.pall&&!!r.variant});sh.pick=null;sh.d=null;sh.busy=false;await shLoad()}
+  catch(e){toast(e.message)}
+}
+async function shUnmap(i){
+  const r=sh.d.sales[i];if(!r||!confirm('Убрать соответствие для «'+r.item+(r.variant?' · '+r.variant:'')+'»?'))return;
+  try{await srvCall('shift/map',{item:r.item,variant:r.variant,product:null});sh.busy=false;await shLoad()}catch(e){toast(e.message)}
+}
+const shPicker=()=>`<div class="note" style="background:#eee9d9;color:var(--ink);margin:8px 0"><input type="text" id="sh-pq" placeholder="Найти позицию Restik" value="${esc(sh.pq)}" oninput="shSearch(this.value)" style="margin-bottom:8px"><div id="sh-pres">${shRes()}</div>
+  <div class="row" style="border:0"><span class="mu">Множитель (сколько позиций Restik на одну)</span><input class="pi" type="number" step="any" min="0.001" value="${esc(sh.pmult)}" onchange="sh.pmult=this.value"></div>
+  ${(shRow(sh.pick)||{}).variant?`<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" style="width:auto;margin:0" ${sh.pall?'checked':''} onchange="sh.pall=this.checked"> Для всех размеров этой позиции</label>`:''}</div>`;
+async function shConfirm(supp){
+  const d=sh.d;if(!confirm(supp?'Отметить дополнение за '+shDay(d.date)+' как внесённое в POS?':'Отметить, что список за '+shDay(d.date)+' внесён в Restik POS?\nСводка зафиксируется и больше не изменится.'))return;
+  try{await srvCall('shift/confirm',{date:d.date});sh.busy=false;await shLoad()}catch(e){toast(e.message)}
+}
+async function shReopen(){
+  if(!confirm('Переоткрыть день '+shDay(sh.d.date)+'? Зафиксированная сводка будет снята, действие попадёт в журнал.'))return;
+  try{await srvCall('shift/reopen',{date:sh.d.date});sh.busy=false;await shLoad()}catch(e){toast(e.message)}
+}
+const shLines=(L)=>L.map(o=>o.name+' — '+shN(o.qty,3)).join('\n');
+function shCopy(supp){
+  const d=sh.d,L=supp?d.supplement.lines:d.pos,t=shLines(L);
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Список скопирован')).catch(()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');toast('Список скопирован')}catch(e){toast('Не удалось скопировать')}a.remove()});
+}
+async function shCsv(supp){
+  try{const j=await srvCall('shift/csv',{date:sh.d.date,supp:!!supp});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.csv],{type:'text/csv;charset=utf-8'}));a.download='pos-'+sh.d.date+(supp?'-dop':'')+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+  catch(e){toast(e.message)}
+}
+function shPrint(supp){
+  const d=sh.d,L=supp?d.supplement.lines:d.pos,f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0;right:0;bottom:0';document.body.appendChild(f);
+  const w=f.contentWindow;w.document.open();
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>POS ${shDay(d.date)}</title><style>body{font:16px/1.5 sans-serif;padding:20px}td{padding:4px 14px 4px 0}td:last-child{text-align:right;font-weight:600}h2{margin:0 0 4px}small{color:#43472e}</style><h2>Что вбить в Restik POS</h2><small>${shDay(d.date)}${supp?' · дополнение':''} · один чек, оплата «Оплачено в приложении»</small><table>${L.map(o=>`<tr><td>${esc(o.name)}</td><td>${shN(o.qty,3)}</td></tr>`).join('')}</table><p>Итого штук: ${shN(L.reduce((s,x)=>s+x.qty,0),3)}</p>`);
+  w.document.close();setTimeout(()=>{w.focus();w.print();setTimeout(()=>f.remove(),1500)},200);
+}
+function shiftTab(){
+  if(!SRV_MODE)return `<div class="card w"><h3 style="margin-bottom:6px">Смена</h3><p class="mu">Раздел работает только с сервером: продажи берутся из заказов приложения.</p></div>`;
+  if(!sh.busy&&Date.now()-sh.at>20000)setTimeout(shLoad,0);
+  const d=sh.d,today=d?d.today:'';
+  const head=`<div class="card w"><h3 style="margin-bottom:8px">Смена</h3>
+    <div class="row" style="border:0;padding-top:0"><input type="date" value="${esc(sh.date||today)}" ${today?`max="${today}"`:''} onchange="shDate(this.value)" style="margin:0;max-width:190px">${d&&d.date!=today?`<button class="btn o sm" onclick="shDate('${today}')">Сегодня</button>`:'<span></span>'}
+    ${d?`<span class="pill ${d.status=='entered'?'p2':'p1'}">${d.status=='entered'?'Внесено в POS':'Черновик'}</span>`:''}</div>
+    ${d&&d.status=='entered'?`<p class="mu">Внёс: ${esc(d.enteredBy||'')}, ${shDt(d.enteredAt)}</p>`:''}
+    <p class="mu">${d?(d.snapshot?`Остатки Restik загружены ${shDt(d.snapshot.at)} · ${esc(d.snapshot.file||'')} (${d.snapshot.rows} позиций)`:'Остатки Restik ещё не загружены'):''}</p>
+    ${sh.err?`<div class="err">${esc(sh.err)}</div>`:''}${!d&&!sh.err?'<p class="mu">Загружаем…</p>':''}</div>`;
+  if(!d)return head;
+  /* B. продажи */
+  const sales=`<div class="card w"><h3 style="margin-bottom:6px">Продажи за день</h3>${d.sales.length?`<p class="mu" style="margin-bottom:6px">Заказов: ${d.orders} · штук: ${shN(d.totalQty)}. Отменённые не считаются.</p>`+d.sales.map((r,i)=>`<div class="row" style="align-items:flex-start"><span style="min-width:0"><b style="font-weight:600">${esc(r.item)}</b>${r.variant?` <span class="mu">· ${esc(r.variant)}</span>`:''}<div class="mu">${r.product?`→ ${esc(r.product.name)}${r.product.k!=1?' × '+r.product.k:''}`:'не сопоставлено'}</div></span><span style="text-align:right;white-space:nowrap"><b>${shN(r.qty)}</b> <span class="mu">шт · ${r.orders} зак.</span>${r.product?`<div><button class="btn o sm" onclick="shPickOpen('s',${i})">Изменить</button> <button class="btn o sm" onclick="shUnmap(${i})">Убрать</button></div>`:''}</span></div>${sh.pick&&sh.pick.src=='s'&&sh.pick.i==i?shPicker():''}`).join(''):'<p class="mu">За этот день нет оплаченных заказов</p>'}</div>`;
+  /* C. файлы */
+  const files=`<div class="card w" ondragover="event.preventDefault();if(!sh.drag){sh.drag=1;this.style.outline='2px dashed var(--wine)'}" ondragleave="sh.drag=0;this.style.outline=''" ondrop="event.preventDefault();sh.drag=0;this.style.outline='';shFiles(event.dataTransfer.files)"><h3 style="margin-bottom:6px">Файлы Restik</h3>
+    <p class="mu" style="margin-bottom:8px">Остатки склада и составы блюд (xlsx или CSV, до 20 МБ). Тип определяется по заголовкам. Файлы можно перетащить сюда.</p>
+    <div style="display:grid;gap:8px"><select onchange="sh.kind=this.value">${[['','Определить автоматически'],['stock','Остатки склада'],['recipe','Состав блюда'],['prepack','Состав полуфабриката']].map(([k,l])=>`<option value="${k}" ${sh.kind==k?'selected':''}>${l}</option>`).join('')}</select><input type="text" placeholder="Название блюда (если нет в имени файла)" value="${esc(sh.dish)}" oninput="sh.dish=this.value"></div>
+    <button class="btn full" style="margin-top:10px" ${sh.upBusy?'disabled':''} onclick="shIn.click()">${sh.upBusy?'Загружаем…':'Загрузить файл Restik'}</button>
+    ${sh.up.map(u=>`<div class="${u.err?'err':'okm'}" style="margin-top:8px"><b>${esc(u.name)}</b>: ${esc(u.err||u.msg)}${(u.warn||[]).map(w=>`<div class="note">${esc(w)}</div>`).join('')}</div>`).join('')}
+    ${d.uploads.length?`<h3 style="margin:14px 0 4px;font-size:15px">Последние загрузки</h3>`+d.uploads.map(u=>`<div style="padding:7px 0;border-top:1px solid var(--ln)"><div class="row" style="border:0;padding:0"><span style="min-width:0;overflow-wrap:anywhere">${esc(u.name||'')}<span class="mu"> · ${u.kind=='stock'?'остатки':u.kind=='prepack'?'полуфабрикат '+esc(u.dish):'состав '+esc(u.dish)}, ${u.rows} стр.</span></span><span class="mu" style="white-space:nowrap">${shDt(u.at)}</span></div>${u.warnings.map(w=>`<div class="mu" style="color:var(--wa)">⚠ ${esc(w)}</div>`).join('')}</div>`).join(''):''}</div>`;
+  /* D. не сопоставлено */
+  const unm=d.unmapped.length?`<div class="card w"><h3 style="margin-bottom:6px">Не сопоставлено</h3><p class="mu" style="margin-bottom:6px">Эти позиции не попадают в список для POS и расход, пока не выбрано блюдо Restik.</p>${d.unmapped.map((r,i)=>`<div class="row"><span><b style="font-weight:600">${esc(r.item)}</b>${r.variant?` <span class="mu">· ${esc(r.variant)}</span>`:''}</span><span style="white-space:nowrap"><b>${shN(r.qty)}</b> <span class="mu">шт</span> <button class="btn sm" onclick="shPickOpen('u',${i})">Сопоставить</button></span></div>${sh.pick&&sh.pick.src=='u'&&sh.pick.i==i?shPicker():''}`).join('')}</div>`:'';
+  /* E. список для POS */
+  const warn=d.warnings.map(w=>`<div class="note">${esc(w)}</div>`).join('');
+  const sp=d.supplement;
+  const pos=`<div class="card w"><h3 style="margin-bottom:6px">Что вбить в Restik POS</h3>${d.pos.length?`<p class="mu" style="margin-bottom:6px">В POS: один чек, оплата «Оплачено в приложении». Позиций: ${d.pos.length}, штук: ${shN(d.posTotal,3)}.</p>`+d.pos.map(o=>`<div class="row" style="align-items:flex-start"><span style="min-width:0"><b style="font-weight:600">${esc(o.name)}</b>${o.category?` <span class="mu">· ${esc(o.category)}</span>`:''}${o.mods&&o.mods.length?`<div class="mu">${o.mods.map(m=>esc(m.t)+' ×'+m.n).join(', ')}</div>`:''}</span><b style="font-size:18px">${shN(o.qty,3)}</b></div>`).join('')+`<div class="row" style="border:0;gap:8px;flex-wrap:wrap;justify-content:flex-start"><button class="btn sm" onclick="shCopy()">Копировать</button><button class="btn o sm" onclick="shCsv()">Скачать CSV</button><button class="btn o sm" onclick="shPrint()">Печать</button></div>`:`<p class="mu">${d.status=='entered'?'Список пуст':'За этот день нет оплаченных заказов'}</p>`}${warn}</div>`;
+  const supp=sp?`<div class="card w" style="border:2px solid var(--wine)"><h3 style="margin-bottom:6px">Дополнение <span class="pill p1">${esc(sp.status)}</span></h3><p class="mu" style="margin-bottom:6px">После фиксации дня появились новые или отменённые заказы. Возврат показан с минусом.</p>${sp.lines.map(o=>`<div class="row"><b style="font-weight:600">${esc(o.name)}</b><b style="font-size:18px">${o.qty>0?'+':''}${shN(o.qty,3)}</b></div>`).join('')}${sp.unmapped.length?`<div class="note">Не сопоставлено: ${sp.unmapped.map(r=>esc(r.item+(r.variant?' · '+r.variant:''))+' ('+shN(r.qty)+')').join(', ')}. Сопоставьте позиции в блоке «Продажи».</div>`:''}<div class="row" style="border:0;gap:8px;flex-wrap:wrap;justify-content:flex-start">${sp.lines.length?`<button class="btn sm" onclick="shCopy(1)">Копировать</button><button class="btn o sm" onclick="shCsv(1)">Скачать CSV</button><button class="btn o sm" onclick="shPrint(1)">Печать</button><button class="btn ok sm" ${sp.unmapped.length?'disabled':''} onclick="shConfirm(1)">Внесено</button>`:''}</div></div>`:'';
+  /* F. расход */
+  const q=sh.q.trim().toLowerCase(),its=d.items.filter(i=>!q||i.name.toLowerCase().includes(q));
+  const cons=`<div class="card w"><h3 style="margin-bottom:6px">Расход продуктов</h3>${d.items.length?`<input type="text" placeholder="Поиск по продуктам" value="${esc(sh.q)}" oninput="shFind(this.value)" style="margin-bottom:6px"><div id="sh-items">${shItems(its)}</div>`:'<p class="mu">Нет расхода: нет сопоставленных продаж за день</p>'}</div>`;
+  /* G. сверка */
+  const rec=d.snapshot&&d.recon.length?`<div class="card w"><h3 style="margin-bottom:6px">Сверка остатков</h3><p class="mu" style="margin-bottom:6px">Ожидалось по продажам приложения и фактически в последней загрузке (${shDt(d.snapshot.at)}). Показаны расхождения больше 5 % и 50 г / 50 мл / 1 шт.</p>${d.recon.map(r=>`<div class="row"><span style="min-width:0"><b style="font-weight:600">${esc(r.name)}</b><div class="mu">ожидалось ${shQ(r.expected,r.unit)} · факт ${shQ(r.fact,r.unit)}</div></span><b style="color:${r.diff<0?'var(--er)':'var(--ok)'};white-space:nowrap">${r.diff>0?'+':''}${shN(r.diff,r.unit=='UNIT'?3:0)} ${shU[r.unit][0]}</b></div>`).join('')}</div>`:'';
+  /* H. фиксация */
+  const fix=`<div class="card w"><h3 style="margin-bottom:6px">Фиксация</h3>${d.status=='entered'?`<p class="mu" style="margin-bottom:8px">День зафиксирован. Сводка не изменится от новых соответствий и файлов.</p><button class="btn o sm" onclick="shReopen()">Переоткрыть день</button>`:`<button class="btn ok full" ${d.canConfirm?'':'disabled'} onclick="shConfirm()">Отметить: внесено в POS</button>${d.canConfirm?'':`<p class="mu" style="margin-top:8px">${!d.sales.length?'За этот день нет оплаченных заказов':'Сначала сопоставьте все позиции с Restik'}</p>`}`}</div>`;
+  return head+sales+files+unm+pos+supp+cons+rec+fix;
+}
+const shItems=its=>its.length?its.map(i=>`<div class="row" style="align-items:flex-start"><span style="min-width:0"><b style="font-weight:600">${esc(i.name)}</b>${i.placeholder?' <span class="pill p1">нет на складе</span>':''}<div class="mu">остаток ${i.stock==null?'—':shQ(i.stock,i.unit)}${i.expected==null?'':` · ожидается <b style="${i.expected<0?'color:var(--er)':''}">${shQ(i.expected,i.unit)}</b>`}</div></span><b style="white-space:nowrap">−${shQ(i.used,i.unit)}</b></div>`).join(''):'<p class="mu">Ничего не найдено</p>';
+function shFind(v){sh.q=v;const d=sh.d,q=v.trim().toLowerCase(),el=$('#sh-items');if(el&&d)el.innerHTML=shItems(d.items.filter(i=>!q||i.name.toLowerCase().includes(q)))}
+/* поле выбора файла живёт вне перерисовываемой панели, иначе перерисовка теряет выбор */
+const shIn=document.createElement('input');shIn.type='file';shIn.multiple=true;shIn.accept='.xlsx,.csv';shIn.style.display='none';shIn.onchange=()=>{const fl=[...shIn.files];shIn.value='';shFiles(fl)};document.body.appendChild(shIn);
+setInterval(()=>{if(typeof authed!=='undefined'&&authed&&tabNow=='shift'&&!typing()&&!sh.upBusy&&!sh.pick)shLoad()},30000);
+/* безопасность */
+function secTab(){
+  if(SRV_MODE)return tfCard()+pwCard()+`<div class="card w"><h3 style="margin-bottom:6px">Вход владельца</h3><p class="mu" style="margin-bottom:10px">Вход в админку проверяет сервер. Пароли сотрудников владелец меняет во вкладке «Сотрудники».</p><button class="btn sm o" onclick="logout()">Выйти на этом устройстве</button></div>`;
+  const a=S.admin,left=a.backup.filter(b=>!b.used).length;
+  return `<div class="card w"><h3 style="margin-bottom:6px">Вход владельца</h3><div class="row"><span>Логин</span><b>${esc(a.login)}</b></div><div class="row"><span>Двухфакторная защита</span><span class="pill p2">включена</span></div><div class="row"><span>Резервных кодов осталось</span><b>${left} из ${a.backup.length}</b></div></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Сменить пароль</h3><input type="password" id="op" placeholder="Текущий пароль" autocomplete="current-password"><input type="password" id="n1" placeholder="Новый пароль, не короче 10 символов" autocomplete="new-password"><input type="password" id="n2" placeholder="Повторите новый пароль" autocomplete="new-password"><div id="pwm"></div><button class="btn sm" onclick="changePw()">Сменить пароль</button></div>
+  <div class="card w"><h3 style="margin-bottom:6px">Резервные коды</h3><p class="mu" style="margin-bottom:10px">Выпустить новые коды. Старые перестанут работать. Нужен текущий код из приложения.</p><input type="text" id="bc" inputmode="numeric" maxlength="6" placeholder="Код из приложения"><div id="bcm"></div><button class="btn sm" onclick="newBackup()">Выпустить новые коды</button></div>
+  <div class="warn">В демо пароли и секрет 2FA хранятся в браузере. В боевой версии проверка идёт на сервере: секрет и хэши хранятся только там, есть защита от подбора и журнал входов.</div>`;
+}
+function pwCard(){
+  if(!tf.st)return '';
+  if(!tf.st.enabled)return `<div class="card w"><h3 style="margin-bottom:6px">Сменить пароль</h3><p class="mu">Смена пароля доступна только при включённой двухфакторной защите. Включите её выше, и здесь появится форма: пароль меняется по коду из приложения.</p></div>`;
+  return `<div class="card w"><h3 style="margin-bottom:6px">Сменить пароль</h3><p class="mu" style="margin-bottom:8px">Нужны текущий пароль и код из приложения-аутентификатора. После смены вы останетесь в системе здесь, а на других устройствах придётся войти заново.</p>
+  <input type="password" id="pw0" placeholder="Текущий пароль" autocomplete="current-password"><input type="password" id="pw1" placeholder="Новый пароль, от 10 символов, буквы и цифры" autocomplete="new-password"><input type="password" id="pw2" placeholder="Повторите новый пароль" autocomplete="new-password">
+  <input type="text" id="pwc" inputmode="numeric" maxlength="8" placeholder="Код из приложения" autocomplete="one-time-code"><div id="pwm"></div><button class="btn sm" onclick="srvPw()">Сменить пароль</button></div>`;
+}
+async function srvPw(){
+  const m=$('#pwm'),n1=$('#pw1').value;
+  if(n1!==$('#pw2').value)return m.innerHTML='<div class="err">Пароли не совпадают</div>';
+  try{await srvCall('admin/password',{current:$('#pw0').value,password:n1,code:$('#pwc').value});toast('Пароль изменён');panel()}catch(e){m.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
+}
+async function changePw(){
+  const m=$('#pwm'),op=$('#op').value,n1=$('#n1').value,n2=$('#n2').value;
+  if(!await checkPw(op,S.admin))return m.innerHTML='<div class="err">Текущий пароль неверный</div>';
+  if(n1.length<10||!/[A-Za-zА-Яа-я]/.test(n1)||!/\d/.test(n1))return m.innerHTML='<div class="err">Новый пароль: от 10 символов, буквы и цифры</div>';
+  if(n1!==n2)return m.innerHTML='<div class="err">Пароли не совпадают</div>';
+  const c=await makeCred(n1);mut(x=>{Object.assign(x.admin,c);logAct(x,'Владелец','Сменён пароль владельца')});toast('Пароль изменён');panel();
+}
+async function newBackup(){
+  const m=$('#bcm'),st=await totpMatch(S.admin.secret,$('#bc').value);
+  if(st<=S.admin.lastStep)return m.innerHTML='<div class="err">Неверный код. Подождите следующий и повторите.</div>';
+  const codes=backupCodes(),bk=[];for(const c of codes)bk.push({...await makeCred(c),used:false});
+  mut(x=>{x.admin.backup=bk;x.admin.lastStep=st;logAct(x,'Владелец','Выпущены новые резервные коды')});
+  $('#bcm').innerHTML=`<div class="okm">Сохраните коды. Больше они показаны не будут.</div><div class="codes" style="color:var(--ink)">${codes.map(c=>`<span style="background:var(--tile)">${c}</span>`).join('')}</div>`;
+}
+['click','keydown'].forEach(ev=>addEventListener(ev,()=>{if(authed)touch()},{passive:true}));
+setInterval(()=>{
+  if(authed){if(!session()){logout();return}shopPull().then(ch=>{if(ch){syncS();if(!typing()&&tabNow!='design')panel()}});pausePull().then(async ch=>{try{if(srvAvail&&srvTok()){const j=await srvCall('admin/pauses');shopMut(x=>{x.pauses=j.pauses})}}catch(e){}syncS();if(ch&&['home'].includes(tabNow)&&!typing())panel()});syncS();if(srvAvail&&srvTok()&&Date.now()-phq.at>20000)phLoad();if(tabNow=='home'&&srvAvail&&srvTok()&&Date.now()-stt.at>10000)stLoad();if(!typing()&&['home','log'].includes(tabNow))panel()}
+  else if(!typing()&&lockLeft('admin')>0&&flow.step!='setup1'&&flow.step!='setup2'&&flow.step!='setup3')loginView();
+},5000);
+addEventListener('storage',e=>{if(authed&&e.key==SHOP_KEY&&!typing()&&['home','log'].includes(tabNow)){syncS();panel()}});
+if(SRV_MODE){if(session()){authed=true;viewLoad();tfLoad();shopPull(true).then(()=>{syncS();panel()});panel()}else render()}else if(S.admin&&session()){authed=true;viewLoad();panel()}else render();
+/* сравнение черновика меню с опубликованным и окно подтверждения */
+function shopDiff(a,b){
+  const o=[],cards=[],ai={};
+  a.items.forEach(i=>ai[i.id]=i);
+  b.items.forEach(i=>{const p=ai[i.id],nm='«'+i.n+'»';
+    if(!p){o.push({t:`Новая позиция ${nm}: ${i.vs.map(v=>(v.l?v.l+' ':'')+v.p+' ₽').join(', ')}, раздел «${i.c}»`});cards.push({i,old:null});return}
+    if(p.n!=i.n)o.push({t:`«${p.n}» переименована в «${i.n}»`});
+    if((p.d||'')!=(i.d||''))o.push({t:`Описание ${nm} изменено`});
+    if(p.c!=i.c)o.push({t:`${nm} перенесена: «${p.c}» → «${i.c}»`});
+    if((p.on?1:0)!=(i.on?1:0))o.push({t:`${nm}: ${i.on?'будет показана гостям':'будет скрыта от гостей'}`});
+    if(!!p.alt!=!!i.alt)o.push({t:`${nm}: альтернативное молоко ${i.alt?'включено':'выключено'}`});
+    const n=Math.max(p.vs.length,i.vs.length);
+    for(let k=0;k<n;k++){const x=p.vs[k],y=i.vs[k],lb=(y||x).l?' '+(y||x).l:'';
+      if(!x)o.push({t:`${nm}: новый вариант${y.l?' «'+y.l+'»':''} за ${y.p} ₽`});
+      else if(!y)o.push({t:`${nm}: удалён вариант${x.l?' «'+x.l+'»':''} (${x.p} ₽)`});
+      else{if((x.l||'')!=(y.l||''))o.push({t:`${nm}: вариант «${x.l||'—'}» → «${y.l||'—'}»`});
+        if(x.p!=y.p){const pc=x.p?Math.round((y.p-x.p)/x.p*100):100;o.push({t:`Цена ${nm}${lb}: ${x.p} → ${y.p} ₽ (${pc>0?'+':''}${pc}%)`,w:Math.abs(pc)>=50})}
+        if(i.alt&&(x.alt!=null?x.alt:x.p)!=(y.alt!=null?y.alt:y.p))o.push({t:`Цена ${nm}${lb} с альт. молоком: ${x.alt!=null?x.alt:x.p} → ${y.alt!=null?y.alt:y.p} ₽`})}}
+    if((p.img||'')!=(i.img||'')){o.push({t:i.img?(p.img?`Заменено фото ${nm}`:`Добавлено фото ${nm}`):`Убрано фото ${nm}`});cards.push({i,old:p})}
+  });
+  a.items.forEach(p=>{if(!b.items.some(i=>i.id==p.id))o.push({t:`Позиция «${p.n}» будет удалена (её можно вернуть из «Удалённых»)`})});
+  const ma=a.mods||{},mb=b.mods||{};
+  if(ma.syrupP!=mb.syrupP)o.push({t:`Цена сиропа: ${ma.syrupP} → ${mb.syrupP} ₽`});
+  if(JSON.stringify(ma.syrups)!=JSON.stringify(mb.syrups))o.push({t:'Изменены виды сиропов'});
+  if(JSON.stringify(ma.altMilks)!=JSON.stringify(mb.altMilks))o.push({t:'Изменены виды альтернативного молока'});
+  if(ma.altDelta!=mb.altDelta)o.push({t:`Доплата за альтернативное молоко: +${mb.altDelta} ₽ у всех позиций`});
+  const ea={};(ma.extras||[]).forEach(e=>ea[e.id]=e);
+  (mb.extras||[]).forEach(e=>{const x=ea[e.id];if(!x)o.push({t:`Новое дополнение «${e.n}» за ${e.p} ₽`});else{if(x.n!=e.n)o.push({t:`Дополнение «${x.n}» переименовано в «${e.n}»`});if(x.p!=e.p)o.push({t:`Цена дополнения «${e.n}»: ${x.p} → ${e.p} ₽`});if(JSON.stringify([x.cats,x.only])!=JSON.stringify([e.cats,e.only]))o.push({t:`Изменено, куда добавляется «${e.n}»`})}});
+  (ma.extras||[]).forEach(x=>{if(!(mb.extras||[]).some(e=>e.id==x.id))o.push({t:`Дополнение «${x.n}» будет удалено`})});
+  if(JSON.stringify(a.cats)!=JSON.stringify(b.cats))o.push({t:'Изменены разделы меню или их настройки'});
+  o.cards=cards;return o;
+}
+const rvCard=(i,lbl)=>`<div class="rvc"><small>${lbl}</small><div class="pvc"><div class="im">${i.img?`<img src="${esc(imgSrc(i.img))}" alt="">`:'<span class="mu">нет фото</span>'}</div><b>${esc(i.n)}</b><span>${i.vs.length>1?'от ':''}${rub(minPrice(i))}</span></div></div>`;
+function stgReview(){
+  const d=shopDiff(loadShop(),S);if(!d.length)return;
+  const ov=document.createElement('div');ov.id='rv';ov.className='rv-ov';
+  ov.innerHTML=`<div class="rv-box"><h3>Проверьте изменения</h3><p class="mu" style="margin-bottom:10px">Гости увидят их сразу после публикации (${d.length}).</p>
+  ${d.cards.length?`<div class="rv-cards">${d.cards.map(c=>(c.old?rvCard(c.old,'Было'):'')+rvCard(c.i,c.old?'Станет':'Новая позиция')).join('')}</div>`:''}
+  <div class="rv-list">${d.map(x=>`<div class="${x.w?'rvw':''}">${esc(x.t)}</div>`).join('')}</div>
+  ${d.some(x=>x.w)?'<div class="note" style="background:#eeded3;color:#660119;margin-top:10px">Есть изменение цены больше чем на 50%. Проверьте, нет ли лишней цифры.</div>':''}
+  <button class="btn full" style="margin-top:12px" onclick="stgApply()">Да, опубликовать</button><button class="btn o full" style="margin-top:8px" onclick="stgClose()">Назад, проверить ещё</button></div>`;
+  document.body.appendChild(ov);
+}
+function stgClose(){const e=$('#rv');if(e)e.remove()}
+function stgApply(){
+  const ops=OPS.slice();stgClose();OPS=[];NOSTG=1;
+  try{shopMut(x=>ops.forEach(f=>f(x)))}finally{NOSTG=0}
+  syncS();toast('Опубликовано');touch();panel();
+}
+function stgReset(){if(!confirm('Отменить все неподтверждённые изменения меню?'))return;OPS=[];syncS();panel()}
+addEventListener('beforeunload',e=>{if(OPS.length){e.preventDefault();e.returnValue=''}});
+/* ---------- вкладка «Согласия»: журнал согласий и реквизиты оператора ---------- */
+let CS={q:'',from:'',to:'',rows:null,total:0,docs:null,lg:null,err:'',busy:false,msg:''};
+async function csLoad(){
+  if(!srvAvail||!srvTok()||CS.busy)return;CS.busy=true;CS.err='';
+  try{const j=await srvCall('admin/consents',{q:CS.q,from:CS.from,to:CS.to});CS.rows=j.rows;CS.total=j.total;CS.docs=j.docs;if(!CS.lg)CS.lg=await srvCall('admin/legal')}
+  catch(e){CS.err=e.message;if(e.status==401||e.status==403){try{localStorage.removeItem(SRVK)}catch(x){}}}
+  CS.busy=false;if(tabNow=='consents'&&!typing())panel();
+}
+const ymd=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+function csRange(k){
+  const t=new Date(),to=ymd(t);let from='';
+  if(k=='today')from=to;else if(k=='7'||k=='30'){const d=new Date(t);d.setDate(d.getDate()-(+k-1));from=ymd(d)}else if(k=='month')from=ymd(new Date(t.getFullYear(),t.getMonth(),1));
+  CS.from=from;CS.to=k=='all'?'':to;CS.rows=null;csLoad();panel()
+}
+function csPreset(){
+  if(!CS.from&&!CS.to)return 'all';const t=new Date(),to=ymd(t);if(CS.to!==to)return '';
+  if(CS.from===to)return 'today';
+  for(const n of [7,30]){const d=new Date(t);d.setDate(d.getDate()-(n-1));if(CS.from===ymd(d))return ''+n}
+  return CS.from===ymd(new Date(t.getFullYear(),t.getMonth(),1))?'month':'';
+}
+function csFilter(k,v){if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();CS[k]=v;CS.rows=null;csLoad()}
+async function csSaveLegal(){
+  const reqs={};(CS.lg.fields||[]).forEach(([k])=>{const e=$('#lg-'+k);reqs[k]=e?e.value.trim():''});
+  try{CS.lg=await srvCall('admin/legal/set',{reqs});CS.msg='Реквизиты сохранены. Тексты политики и согласия обновились: создана новая версия.';CS.docs=null;CS.rows=null;csLoad()}
+  catch(e){CS.msg=e.message;panel()}
+}
+async function limReset(){
+  const phone=($('#lm-p')||{}).value||'',ip=($('#lm-i')||{}).value||'';
+  try{const j=await srvCall('admin/limits/reset',{phone:phone.trim(),ip:ip.trim()});toast('Ограничения сняты (записей: '+j.removed+')')}catch(e){toast(e.message)}
+}
+async function csDestroy(){
+  try{const j=await srvCall('admin/destruction/export',{});const b=Uint8Array.from(atob(j.b64),c=>c.charCodeAt(0)),a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([b],{type:'text/csv;charset=utf-8'}));a.download=j.name;document.body.appendChild(a);a.click();a.remove();toast('Скачано записей: '+j.count)}catch(e){toast(e.message)}
+}
+async function csDownload(zip){
+  try{const j=await srvCall('admin/consents/export',{q:CS.q,from:CS.from,to:CS.to,zip:!!zip});
+    const b=Uint8Array.from(atob(j.b64),c=>c.charCodeAt(0)),a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([b],{type:zip?'application/zip':'text/csv;charset=utf-8'}));a.download=j.name;document.body.appendChild(a);a.click();a.remove();toast('Скачано записей: '+j.count)}
+  catch(e){toast(e.message)}
+}
+function consentsTab(){
+  if(srvAvail&&!srvTok())return srvCard('Согласия',cl.err);
+  if(!srvAvail)return '<div class="card w"><p class="mu">Журнал согласий хранится на сервере и доступен только при подключении к нему.</p></div>';
+  if(CS.rows===null&&!CS.busy)csLoad();
+  const lg=CS.lg,ts=t=>t?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'}):'—';
+  const ph=lg?`<div class="card w"><h3 style="margin-bottom:6px">Реквизиты оператора</h3><p class="mu" style="margin-bottom:8px">Подставляются в политику и согласие (страницы /privacy, /consent, /terms и /seller). Изменение создаёт новую версию текстов, старые сохраняются.</p>
+    ${lg.complete?'':'<div class="note" style="background:#eeded3;color:#660119;margin:0 0 10px"><b>Реквизиты не заполнены.</b> Пока они пустые, соответствующие строки в публичных документах не показываются. Заполните их до запуска.</div>'}
+    ${(lg.fields||[]).map(([k,l])=>`<label class="l">${esc(l)}</label><input type="${k=='email'?'email':'text'}" id="lg-${k}" maxlength="200" value="${esc(lg.reqs[k]||'')}">`).join('')}
+    <button class="btn" style="margin-top:10px" onclick="csSaveLegal()">Сохранить реквизиты</button>${CS.msg?`<p class="mu" style="margin-top:8px">${esc(CS.msg)}</p>`:''}
+    <p class="mu" style="margin-top:10px">Документы: <a href="../privacy/" target="_blank">политика</a> (${esc(lg.policy)}), <a href="../consent/" target="_blank">согласие</a> (${esc(lg.consent)}), <a href="../terms/" target="_blank">условия карты</a> (${esc(lg.terms)}), <a href="../seller/" target="_blank">о продавце</a>.</p></div>`:'';
+  const rows=CS.rows||[];
+  const lim=`<div class="card w"><h3 style="margin-bottom:6px">Ограничения и журнал уничтожения</h3>
+    <p class="mu" style="margin-bottom:8px">Временные ограничения (лимит кодов, блокировка после неверных кодов) снимаются сами. Чтобы снять их сейчас, укажите номер гостя или IP-адрес.</p>
+    <input type="tel" id="lm-p" placeholder="Номер телефона гостя"><input type="text" id="lm-i" placeholder="или IP-адрес" style="margin-top:6px" maxlength="64">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0"><button class="btn sm" onclick="limReset()">Снять ограничения</button><button class="btn sm o" onclick="csDestroy()">Скачать журнал уничтожения данных</button></div></div>`;
+  return `${ph}${lim}<div class="card w"><h3 style="margin-bottom:6px">Журнал согласий</h3>
+  <input type="text" inputmode="numeric" placeholder="Поиск по номеру телефона" value="${esc(CS.q)}" onchange="csFilter('q',this.value)">
+  <div class="drng"><label><span>С даты</span><input type="date" value="${esc(CS.from)}" max="${esc(CS.to)}" onchange="csFilter('from',this.value)"></label><i>→</i><label><span>По дату</span><input type="date" value="${esc(CS.to)}" min="${esc(CS.from)}" onchange="csFilter('to',this.value)"></label></div>
+  <div class="dchips">${[['today','Сегодня'],['7','7 дней'],['30','30 дней'],['month','Этот месяц'],['all','Все']].map(([k,l])=>`<button class="${csPreset()==k?'on':''}" onclick="csRange('${k}')">${l}</button>`).join('')}</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn sm" onclick="csDownload(0)">Скачать CSV</button><button class="btn sm o" onclick="csDownload(1)">Скачать ZIP с текстами версий</button></div>
+  <p class="mu" style="margin-bottom:8px">${CS.err?esc(CS.err):CS.rows===null?'Загрузка…':'Записей: '+CS.total+(CS.total>rows.length?' (на экране первые '+rows.length+', в файл попадут все)':'')}. Записи не удаляются. Скачивания записываются в журнал.</p>
+  ${rows.map(r=>`<div class="row" style="align-items:flex-start;flex-direction:column;gap:2px"><b>${esc(r.phone)} · ${r.status=='given'?'дано':'отозвано'}</b><span class="mu" style="font-size:13px">${ts(r.given_at)}${r.tz?' · '+esc(r.tz):''}<br>версия: ${esc(r.consent_version)} · политика: ${esc(r.policy_version)}<br>рекламные SMS: ${r.sms_ads?'да':'нет'}<br>IP: ${esc(r.ip||'—')} · SMS: ${esc(r.sms_id||'—')}<br>код отправлен: ${ts(r.code_sent_at)}<br>код подтверждён: ${ts(r.code_verified_at)}${r.revoked_at?'<br>отозвано: '+ts(r.revoked_at):''}<br>${esc((r.ua||'').slice(0,90))}</span></div>`).join('')}</div>`;
+}
+</script>
+</body>
+</html>
