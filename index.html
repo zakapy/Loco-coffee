@@ -14,8 +14,8 @@
 <meta name="apple-mobile-web-app-title" content="Loco">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#fdf7e8">
-<link rel="stylesheet" href="fonts/v1/fonts.css">
-<link rel="stylesheet" href="css/guest.css?v=6">
+<link rel="stylesheet" href="fonts/v2/fonts.css">
+<link rel="stylesheet" href="css/guest.css?v=7">
 </head>
 <body>
 <script src="js/config.js?v=3"></script>
@@ -47,7 +47,7 @@ const noPhoto=()=>'<span class="nophoto"><svg viewBox="0 0 48 48"><path d="M13 1
 const noPrice=i=>!(minPrice(i)>0);
 const priceText=i=>noPrice(i)?'цена уточняется':(i.vs.length>1&&i.vs.some(v=>v.p!=i.vs[0].p)?'от ':'')+rub(minPrice(i));
 const BRAND='<img class="lg" src="img/logo.svg" alt="Loco">';
-const ic={
+const ic={plus:'<path d="M12 5v14M5 12h14"/>',
   home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   grid:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   cart:'<path d="M3 4h3l2.4 11h9.2L20 8H7"/><circle cx="10" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>',
@@ -135,7 +135,7 @@ function draw(animate=true){
     const i=oldImgs.findIndex(o=>o.getAttribute('src')===n.getAttribute('src')&&o.complete&&o.naturalWidth);
     if(i>=0){const o=oldImgs.splice(i,1)[0];n.replaceWith(o)}
   });
-  v.querySelectorAll('.scr:not(.sp-under)').forEach(e=>{if(r!='splash'&&r!='item'&&!e.querySelector('.lgl'))e.insertAdjacentHTML('beforeend',LGL)});
+  v.querySelectorAll('.scr:not(.sp-under)').forEach(e=>{if(r!='splash'&&r!='item'&&!e.querySelector('.lgl'))(e.querySelector('.hsheet')||e).insertAdjacentHTML('beforeend',LGL)});
   const sc=v.firstChild;
   if(sc&&!animate)sc.style.animation='none';
   paintTabs();setPageBg();
@@ -207,18 +207,22 @@ function installHint(){
   return `<div class="hint"><span style="font-size:22px">📲</span><div><b>Добавьте на экран «Домой»</b><div class="mu" style="margin-top:3px">${safari?'Нажмите «Поделиться» внизу, прокрутите список и выберите «На экран „Домой“».':'Откройте страницу в Safari: в других браузерах такого пункта нет.'}</div></div><button onclick="hintOff=true;try{sessionStorage.setItem('hint','1')}catch(e){};keepDraw()">×</button></div>`;
 }
 function card(i){
-  const closed=catClosed(S,i.c),ok=i.on&&!closed,fv=S.favs.includes(i.id);
-  return `<div class="cd ${ok?'':'off'}"><button class="ph" onclick="openItem(${i.id})" aria-label="${esc(i.n)}">${pic(i)}</button><button class="fv ${fv?'on':''}" onclick="togFav(${i.id})" aria-label="В избранное">${svgi('heart')}</button><button class="tx" onclick="openItem(${i.id})"><span class="nm">${esc(i.n)}</span><span class="pr">${i.on?(closed?'кухня закрыта':priceText(i)):'нет в наличии'}</span></button></div>`;
+  const closed=catClosed(S,i.c),ok=i.on&&!closed,fv=S.favs.includes(i.id),add=ok&&!noPrice(i);
+  return `<div class="cd ${ok?'':'off'}"><button class="ph" onclick="openItem(${i.id})" aria-label="${esc(i.n)}">${pic(i)}</button><button class="fv ${fv?'on':''}" onclick="togFav(${i.id})" aria-label="В избранное">${svgi('heart')}</button><button class="tx" onclick="openItem(${i.id})"><span class="nm">${esc(i.n)}</span><span class="pr">${i.on?(closed?'кухня закрыта':priceText(i)):'нет в наличии'}</span></button>${add?`<button class="add" onclick="quickAdd(${i.id},event)" aria-label="Добавить в корзину: ${esc(i.n)}">${svgi('plus')}</button>`:''}</div>`;
 }
 const pauseNote=()=>S.pause?`<div class="kn bad" style="padding:12px 14px;margin:0 0 14px;font-size:14px"><b>Приём заказов временно приостановлен.</b><br>Меню можно смотреть, а оформить заказ получится чуть позже. Мы скоро вернёмся.</div>`:'';
 const backBtn=()=>`<button class="ib" onclick="back()" aria-label="Назад">${svgi('back')}</button>`;
 const head=right=>`<div class="bar">${R.stack.length?backBtn():'<span class="ib-s"></span>'}<div class="logo">${BRAND}</div>${right&&right!='<span></span>'?right:'<span class="ib-s"></span>'}</div>`;
 const bannerList=()=>(Array.isArray(S.banners)?S.banners:[S.banner]).filter(b=>b&&b.on!==0&&(b.img||b.t));
 let bnI=0;
+/* крупные вырезанные фото для баннера; у остальных позиций в баннере обычное фото в круге */
+const HERO={'img/menu/mulled.webp':['img/hero/mulled.webp','wide steam'],'img/menu/elixir.webp':['img/hero/elixir.webp','tall']};
 function slideHtml(b,i){
   const bi=itemOf(S,b.item);
   if(b.img)return `<div class="bn-s"><button class="ban bimg" onclick="banGo(${i})" aria-label="${esc(b.t||'Баннер')}"><img src="${esc(b.img)}" alt="${esc(b.t||'')}" decoding="async" draggable="false"></button></div>`;
-  return `<div class="bn-s"><div class="ban" onclick="banGo(${i})"><div class="tx">${b.k?`<small>${esc(b.k)}</small>`:''}<h3>${esc(b.t)}</h3><p>${esc(b.s)}</p><button class="go" onclick="event.stopPropagation();banGo(${i})">Попробовать →</button></div><div class="art ph">${pic(bi||S.items[0])}</div></div></div>`;
+  const it=bi||S.items[0],h=HERO[it.img];
+  const art=h?`<div class="cut ${h[1]}"><img src="${h[0]}" alt="${esc(it.n)}" draggable="false"></div>`:`<div class="art ph">${pic(it)}</div>`;
+  return `<div class="bn-s"><div class="ban" onclick="banGo(${i})">${art}<div class="tx">${b.k?`<small>${esc(b.k)}</small>`:''}<h3>${esc(b.t)}</h3><p>${esc(b.s)}</p><button class="go" onclick="event.stopPropagation();banGo(${i})">Попробовать ↗</button></div></div></div>`;
 }
 function bannerHtml(){
   const L=bannerList(),j=(S.banner&&S.banner.bc)||'join';if(!L.length)return '';
@@ -285,20 +289,23 @@ function home(){
   const rd=readyGet(),act=S.orders.filter(o=>S.mine.includes(o.id)&&o.st<3&&!(o.st==2&&rd[readyKey(o)]=='gone')).slice(-1)[0];
   const sections=cats.map(c=>{
     const all=S.items.filter(i=>i.c==c),list=all.slice(0,6);
-    return `<div class="sec"><h2>${esc(c)}</h2>${all.length>list.length?`<button onclick="openCat('${esc(c)}')">Смотреть все →</button>`:''}</div>${kitchenNote(c)}<div class="grid g3">${list.map(card).join('')}</div>`;
+    return `<div class="sec"><h2>${esc(c)}</h2>${all.length>list.length?`<button onclick="openCat('${esc(c)}')">Смотреть все →</button>`:''}</div>${kitchenNote(c)}<div class="grid">${list.map(card).join('')}</div>`;
   }).join('');
-  return `<div class="scr">
-  <div class="bar"><button class="ib" onclick="go('fav')" aria-label="Избранное">${svgi('heart')}</button><div class="logo">${BRAND}</div><button class="ib" onclick="notifs()" aria-label="Уведомления">${svgi('bell')}${newsNew()?'<i class="dot"></i>':''}</button></div>
-  <h1 class="title">${esc(S.banner.head||'Меню')}</h1><p class="subt">${esc(S.banner.sub||'Кофе, чай и десерты')}</p>
+  return `<div class="scr home">
+  <header class="hero">
+  <div class="bar"><div class="logo"><img class="lg" src="img/logo-wine.svg" alt="Loco"></div><div class="acts"><button class="ib" onclick="go('fav')" aria-label="Избранное">${svgi('heart')}</button><button class="ib" onclick="notifs()" aria-label="Уведомления">${svgi('bell')}${newsNew()?'<i class="dot"></i>':''}</button></div></div>
+  <h1 class="title">${esc(S.banner.head||'Меню')}</h1>
+  ${bannerHtml()}
+  </header>
+  <div class="hsheet">
   ${installHint()}
   ${pauseNote()}
   ${pushReady()}
   ${act?`<button class="strip" ${act.st==2&&rd[readyKey(act)]=='seen'?`data-seen="${act.id}"`:''} onclick="go('order',{id:${act.id}})"><div style="flex:1"><b>Заказ №${ono(act)}</b><span>${['Принят','Готовится','Готов, заберите'][act.st]}</span></div>${svgi('arrow')}</button>`:''}
   ${againCard()}
   <div class="pills">${gs.map(g=>`<button class="${g==grp?'on':''}" onclick="setGrp('${esc(g)}')">${svgi(GRP_IC[g]||'cup')}${esc(g)}</button>`).join('')}</div>
-  ${bannerHtml()}
   ${sections}
-  </div>`;
+  </div></div>`;
 }
 const catId=n=>'c'+S.cats.findIndex(c=>c.n==n);
 function jumpCat(n){const e=document.getElementById(catId(n));if(e)e.scrollIntoView({behavior:'smooth',block:'start'})}
@@ -942,7 +949,8 @@ function tick(){
 }
 /* фон страницы под цвет низа текущего экрана: если iOS оставит под приложением полоску, она сольётся с экраном */
 const PAGE_BG={splash:'#fdf7e8',light:'#fdf7e8'};
-function setPageBg(){const b=PAGE_BG[R.route=='splash'?'splash':'light'];document.documentElement.style.background=b;document.body.style.background=b}
+function setPageBg(){const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=R.route=='home'?'#59001a':'#fdf7e8';   // на главной верх экрана бордовый
+  const b=PAGE_BG[R.route=='splash'?'splash':'light'];document.documentElement.style.background=b;document.body.style.background=b}
 /* в режиме приложения iOS иногда отдаёт окну высоту меньше экрана: растягиваем оболочку на недостающее */
 function fitGap(){
   const sa=navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
