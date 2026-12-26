@@ -446,6 +446,7 @@ function order(){
   ${o.ps=='pending'&&o.st==0&&o.payUrl?`<button class="pill" style="margin-top:14px" onclick="location.href='${esc(o.payUrl)}'">Оплатить</button>`:''}
   <div class="oimg ph">${pic({n:o.lines[0].n,img:o.lines[0].img})}</div>
   <div style="margin-top:26px">${o.lines.map(l=>`<div class="hrow"><span>${esc(l.n)} × ${l.qty}<small>${l.opts.map(x=>esc(x.t)).join(' · ')}</small></span><b>${rub(l.unit*l.qty)}</b></div>`).join('')}
+  ${o.spent?`<div class="hrow"><span>Скидка ${o.disc}% бонусами</span><b>−${rub(o.spent)}</b></div>`:''}
   <div class="hrow" style="border:0"><b>Итого</b><b>${rub(o.paid)}</b></div></div>
   ${o.earn&&S.user&&o.st<4?`<div class="hint">★ ${S.user.srv?(o.sid?'Бонусы за заказ начислятся автоматически, когда заказ будет выдан':'Покажите QR-код баристе, чтобы получить бонусы за заказ'):(o.credited?'Начислено':'Будет начислено')+' '+o.earn+' бонусов'}</div>`:''}
   ${!S.user?`<button class="pill o" style="margin-top:12px" onclick="go('bonus')">Создать бонусную карту</button>`:''}
