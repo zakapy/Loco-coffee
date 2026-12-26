@@ -15,14 +15,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#fdf7e8">
 <link rel="stylesheet" href="fonts/v1/fonts.css">
-<link rel="stylesheet" href="css/guest.css?v=5">
+<link rel="stylesheet" href="css/guest.css?v=6">
 </head>
 <body>
 <script src="js/config.js?v=3"></script>
 <script src="demo/runtime.js?v=3"></script>
 <script src="lib/qrcode.js"></script>
 <script src="js/core.js?v=3"></script>
-<div id="shell"><div class="splash" id="boot"><div class="sp-art"><img src="img/logo.svg" alt="Loco"><i>кофейня</i></div></div><div id="view"></div><div id="tabs"></div><div id="layer"></div><div id="offqr"></div></div>
+<div id="shell"><div class="splash" id="boot"></div><div id="view"></div><div id="tabs"></div><div id="layer"></div><div id="offqr"></div></div>
 <script>
 const PREVIEW=/[?&]preview=1/.test(location.search)&&window.parent!==window;   // режим предпросмотра внутри админки: ничего не сохраняем и не опрашиваем сервер
 if(PREVIEW){try{Storage.prototype.setItem=function(){}}catch(e){}}
@@ -125,6 +125,7 @@ const LGL='<div class="lgl"><a href="privacy/" target="_blank" rel="noopener">П
 function draw(animate=true){
   const r=R.route,v=$('#view');
   const bootEl=document.getElementById('boot');if(bootEl)requestAnimationFrame(()=>requestAnimationFrame(()=>bootEl.remove()));   // статичная заставка из HTML уступает место настоящей
+  if(r=='splash'&&$('#spl')){R.keep=null;$('#spl .sp-hi').innerHTML=spHi();return}   // заставка уже идёт: видео не перезапускаем, обновляем только имя
   const fn={splash,home,menu,item,cart,fav,order,bonus,reg:regScr}[r]||home;
   let html=fn();if(typeof html!='string')return;
   if(r=='splash'){const h0=home();if(typeof h0=='string')html=h0.replace('<div class="scr"','<div class="scr sp-under" inert aria-hidden="true"')+html}   // главная уже нарисована под заставкой: при свайпе виден не белый экран, а меню
@@ -138,6 +139,7 @@ function draw(animate=true){
   const sc=v.firstChild;
   if(sc&&!animate)sc.style.animation='none';
   paintTabs();setPageBg();
+  if(r=='splash')spPlay();
   if(sc&&R.keep!=null){sc.scrollTop=R.keep;R.keep=null}
   const bt=v.querySelector('.bn-t');if(bt&&bnI)bt.scrollLeft=bnI*bt.clientWidth;
   if(r!='splash')bdMaybe();
@@ -145,11 +147,37 @@ function draw(animate=true){
 }
 function keepDraw(){if(document.getElementById('swUnder'))return;   /* идёт свайп назад: не перерисовываем */
   const sc=$('#view').firstChild;R.keep=sc?sc.scrollTop:0;draw(false)}
+/* Приветствие: сначала видео-заставка один раз, потом остаётся её последний кадр. Имя показываем, если есть бонусная карта. */
+const SP_VIDEO='img/splash.mp4',SP_STILL='img/splash.webp';
+const spNm=()=>{const n=S.user&&S.user.name?String(S.user.name).trim().split(/\s+/)[0]:'';return n?n[0].toUpperCase()+n.slice(1):''};
+const spHi=()=>'<span>Привет!</span>'+(spNm()?`<b>${esc(spNm())}</b>`:'');
 function splash(){
-    const nm=S.user&&S.user.name?String(S.user.name).trim().split(/\s+/)[0]:'';
-  clearTimeout(spT);spT=setTimeout(()=>{if(R.route=='splash')spGo()},3000);   // через 3 секунды меню откроется само
-  return `<div class="splash " id="spl" role="button" tabindex="0" aria-label="Открыть меню" onpointerdown="spDown(event)" onpointermove="spMove(event)" onpointerup="spUp(event)" onpointercancel="spUp(event)" onkeydown="if(['Enter',' ','ArrowUp'].includes(event.key)){event.preventDefault();spGo()}" onwheel="if(event.deltaY>15)spGo()"><div class="sp-art"><img src="img/logo.svg" alt="Loco"><i>кофейня</i></div>
-  <div class="sp-bot">${nm?`<div class="sp-hi">Привет, ${esc(nm)}!</div>`:''}<div class="sp-hint"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span>Смахните вверх</span></div><i class="sp-bar"></i></div></div>`;
+  return `<div class="splash" id="spl" role="button" tabindex="0" aria-label="Открыть меню" onpointerdown="spDown(event)" onpointermove="spMove(event)" onpointerup="spUp(event)" onpointercancel="spUp(event)" onkeydown="if(['Enter',' ','ArrowUp'].includes(event.key)){event.preventDefault();spGo()}" onwheel="if(event.deltaY>15)spGo()"><img class="sp-media sp-still" src="${SP_STILL}" alt="Loco"><video class="sp-media" muted playsinline preload="auto" aria-hidden="true"></video>
+  <div class="sp-hi">${spHi()}</div>
+  <div class="sp-bot"><div class="sp-hint"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span>Смахните вверх</span></div><i class="sp-bar"></i></div></div>`;
+}
+let spUrl='';
+function spPlay(){
+  const e=$('#spl');if(!e)return;const v=e.querySelector('video');
+  clearTimeout(spT);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return spDone(e,true);
+  const fail=()=>spDone(e,true);   // нет сети или телефон запретил автозапуск (режим энергосбережения): сразу статичный кадр
+  v.muted=true;v.onended=()=>spDone(e);v.onerror=fail;
+  v.ontimeupdate=()=>{if(v.currentTime>2.2)e.classList.add('hi')};
+  setTimeout(()=>{if(!v.currentTime)fail()},2500);
+  setTimeout(()=>spDone(e,!v.ended),7000);
+  // видео берём целиком и играем из памяти: так оно идёт на iPhone с любого сервера и из кэша без интернета
+  (spUrl?Promise.resolve(spUrl):fetch(SP_VIDEO).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>spUrl=URL.createObjectURL(new Blob([b],{type:'video/mp4'}))))
+    .then(u=>{if(!e.isConnected||e.classList.contains('done'))return;v.src=u;return v.play()}).catch(fail);
+}
+function spDone(e,still){
+  if(!e.isConnected||e.classList.contains('done'))return;
+  e.classList.add('done','hi');if(still){e.classList.add('still');e.querySelector('video').pause()}
+  if(!spDrag)spArm();
+}
+function spArm(){   // после анимации кадр держится 2 секунды, затем меню открывается само
+  clearTimeout(spT);const e=$('#spl');
+  if(e&&e.classList.contains('done'))spT=setTimeout(()=>{if(R.route=='splash')spGo()},2000);
 }
 let spT=0,spDrag=null;
 function spGo(){
@@ -168,7 +196,7 @@ function spUp(){
   if(d.d<-70||(d.d<-25&&Date.now()-d.t<260)||Math.abs(d.d)<8)return spGo();   // свайп вверх или обычное касание
   e.style.transform='';$('#view').classList.remove('sp-live');
   const b=$('.sp-bar');if(b){b.classList.remove('stop');b.style.animation='none';void b.offsetWidth;b.style.animation=''}
-  spT=setTimeout(()=>{if(R.route=='splash')spGo()},3000);
+  spArm();
 }
 function enter(r){try{sessionStorage.setItem('seen','1')}catch(e){};tab(r)}
 function installHint(){
@@ -913,7 +941,7 @@ function tick(){
   if(ch){saveAll();const a=document.activeElement;if(['order','home','cart'].includes(R.route)&&!(a&&['INPUT','TEXTAREA'].includes(a.tagName)))keepDraw()}
 }
 /* фон страницы под цвет низа текущего экрана: если iOS оставит под приложением полоску, она сольётся с экраном */
-const PAGE_BG={splash:'#660119',light:'#fdf7e8'};
+const PAGE_BG={splash:'#fdf7e8',light:'#fdf7e8'};
 function setPageBg(){const b=PAGE_BG[R.route=='splash'?'splash':'light'];document.documentElement.style.background=b;document.body.style.background=b}
 /* в режиме приложения iOS иногда отдаёт окну высоту меньше экрана: растягиваем оболочку на недостающее */
 function fitGap(){

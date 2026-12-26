@@ -1359,7 +1359,7 @@ const routes = {
   'POST /api/sms/callback': (r, b) => { console.log('[sms callback]', JSON.stringify(b).slice(0, 300)); return { ok: true }; },
   'GET /api/sms/callback': r => { console.log('[sms callback]', String(r.url).slice(0, 300)); return { ok: true }; },
 };
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.ttf': 'font/ttf' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.mp4': 'video/mp4' };
 function readBody(req, lim = 60e3) {
   return new Promise((res, rej) => {
     let s = '';
@@ -1432,7 +1432,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/js/config.js') data = Buffer.from(String(data).replace("LC_BACKEND = 'browser'", "LC_BACKEND = 'server'"));
     const ext = path.extname(f), tag = '"' + crypto.createHash('md5').update(data).digest('hex').slice(0, 16) + '"';
     // страницы, скрипты и стили всегда сверяются с сервером (быстро, по ETag), картинки и шрифты кешируются на неделю
-    const cc = /\.(png|jpe?g|webp|woff2?|ttf|svg)$/.test(ext) ? 'public, max-age=604800' : 'no-cache';
+    const cc = /\.(png|jpe?g|webp|mp4|woff2?|ttf|svg)$/.test(ext) ? 'public, max-age=604800' : 'no-cache';
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': cc, ...extra }); return res.end(); }
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', ETag: tag, 'Cache-Control': cc, ...extra }); res.end(data);
   });
