@@ -24,7 +24,7 @@
 <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1290x2796.png">
 <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1320x2868.png">
 <link rel="stylesheet" href="fonts/v2/fonts.css">
-<link rel="stylesheet" href="css/guest.css?v=8">
+<link rel="stylesheet" href="css/guest.css?v=9">
 </head>
 <body>
 <script src="js/config.js?v=3"></script>
@@ -49,14 +49,14 @@ function syncClient(){const u=S.user;if(!u||u.srv||!u.cid)return;S.clients={...(
 const saveAll=()=>{syncClient();saveShop(S);saveGuest(S)};
 
 const $=s=>document.querySelector(s);
-const pic=(i,sv)=>i.img?`<img src="${i.img}" alt="${esc(i.n)}" decoding="sync" loading="lazy" onerror="this.outerHTML=noPhoto()">`:noPhoto();
+const pic=i=>{if(!i.img)return noPhoto();const c=i.img.startsWith('img/menu/');return `<img class="${c?'cutimg':'flat'}" src="${c?i.img.replace('img/menu/','img/cut/'):i.img}" alt="${esc(i.n)}" decoding="sync" onerror="this.outerHTML=noPhoto()">`};
 /* у позиции нет фото: спокойный контурный стакан в цветах бренда */
 const noPhoto=()=>'<span class="nophoto"><svg viewBox="0 0 48 48"><path d="M13 14h22l-3 27a3 3 0 0 1-3 2.6H19a3 3 0 0 1-3-2.6z"/><path d="M11 14h26M15 25h18M22 8c-2-2 2-3 0-5M28 9c-2-2 2-3 0-5"/></svg><i>LÓCO</i></span>';
 /* цены на борде нет: позиция видна, но заказать нельзя, пока владелец не поставит цену */
 const noPrice=i=>!(minPrice(i)>0);
 const priceText=i=>noPrice(i)?'цена уточняется':(i.vs.length>1&&i.vs.some(v=>v.p!=i.vs[0].p)?'от ':'')+rub(minPrice(i));
 const BRAND='<img class="lg" src="img/logo.svg" alt="Loco">';
-const ic={go:'<path d="M7 17L17 7M9 7h8v8"/>',plus:'<path d="M12 5v14M5 12h14"/>',
+const ic={bag:'<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',coins:'<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',next:'<path d="M9 5l7 7-7 7"/>',go:'<path d="M7 17L17 7M9 7h8v8"/>',plus:'<path d="M12 5v14M5 12h14"/>',
   home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   grid:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   cart:'<path d="M3 4h3l2.4 11h9.2L20 8H7"/><circle cx="10" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>',
@@ -126,15 +126,19 @@ function phoneIn(el,ev){
 function fmtPhone(v){return fmtDigits(phDigits(v))}
 function fmtDigits(d){let r='+7';if(d.length)r+=' ('+d.slice(0,3);if(d.length>=3)r+=')';if(d.length>3)r+=' '+d.slice(3,6);if(d.length>6)r+='-'+d.slice(6,8);if(d.length>8)r+='-'+d.slice(8,10);return r}
 function paintTabs(){
-  const showTabs=['home','menu','cart','fav','bonus'].includes(R.route);
-  $('#tabs').innerHTML=showTabs?`<div class="tabs">${[['home','Главная','home'],['menu','Меню','cup'],['cart','Корзина','cart'],['bonus','Профиль','user']].map(([k,l,i])=>`<button class="${R.route==k||(k=='bonus'&&R.route=='fav')?'on':''}" onclick="tab('${k}')"><span class="ic">${svgi(i)}</span>${l}${k=='cart'&&cartCount()?`<span class="bd">${cartCount()}</span>`:''}</button>`).join('')}</div>`:'';
+  const sp=R.route=='splash',cur=sp?'home':R.route,showTabs=['home','menu','cart','fav','bonus'].includes(cur);
+  $('#tabs').innerHTML=showTabs?`<div class="tabs">${[['home','Главная','home'],['menu','Меню','cup'],['cart','Заказы','bag'],['bonus','Профиль','user']].map(([k,l,i])=>`<button class="${cur==k||(k=='bonus'&&cur=='fav')?'on':''}" onclick="tab('${k}')">${svgi(i)}<span>${l}</span>${k=='cart'&&cartCount()?`<span class="bd">${cartCount()}</span>`:''}${k=='bonus'&&newsNew()?'<i class="dot"></i>':''}</button>`).join('')}</div>`:'';
+  $('#tabs').inert=sp;
 }
-/* animate=true только при смене экрана; при обновлении того же экрана анимации нет, иначе он мигает */
+/* шапка основных экранов: логотип и баллы */
+const plural=(n,a,b,c)=>n%10==1&&n%100!=11?a:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?b:c;
+const topBar=()=>`<div class="top"><img class="lg" src="img/logo.svg" alt="Loco"><button class="pts" onclick="tab('bonus')">${svgi('coins')}${S.user?S.user.bonus+' '+plural(S.user.bonus,'балл','балла','баллов'):'Бонусы'}</button></div>`;
 const LGL='<div class="lgl"><a href="privacy/" target="_blank" rel="noopener">Политика обработки персональных данных</a><a href="consent/" target="_blank" rel="noopener">Согласие на обработку данных</a><a href="terms/" target="_blank" rel="noopener">Условия бонусной карты</a><a href="seller/" target="_blank" rel="noopener">О продавце</a></div>';
 function draw(animate=true){
   const r=R.route,v=$('#view');
   if(r!='splash'){const sp=$('#spl');if(sp)sp.remove()}
   if(r=='splash'&&v.querySelector('.sp-under')){R.keep=null;spName();return}   // под заставкой уже нарисована главная: обновляем только имя
+  if(r!='splash'&&v.querySelector('.sp-under'))animate=false;   // из-под заставки главная уже видна: без повторного появления
   const fn={splash,home,menu,item,cart,fav,order,bonus,reg:regScr}[r]||home;
   let html=fn();if(typeof html!='string')return;
   const oldImgs=animate?[]:[...v.querySelectorAll('img')];
@@ -149,6 +153,7 @@ function draw(animate=true){
   paintTabs();setPageBg();
   if(r=='splash')spPlay();
   if(sc&&R.keep!=null){sc.scrollTop=R.keep;R.keep=null;setPageBg()}
+  const ut=v.querySelector('.utabs .on');if(ut)ut.parentNode.scrollLeft=ut.offsetLeft-80;
   const bt=v.querySelector('.bn-t');if(bt&&bnI)bt.scrollLeft=bnI*bt.clientWidth;
   if(r!='splash')bdMaybe();
   stripArm();
@@ -215,23 +220,20 @@ function installHint(){
   const safari=/Safari/.test(navigator.userAgent)&&!/CriOS|FxiOS|EdgiOS|Telegram|Instagram|FBAN|FBAV|VK|YaBrowser/.test(navigator.userAgent);
   return `<div class="hint"><span style="font-size:22px">📲</span><div><b>Добавьте на экран «Домой»</b><div class="mu" style="margin-top:3px">${safari?'Нажмите «Поделиться» внизу, прокрутите список и выберите «На экран „Домой“».':'Откройте страницу в Safari: в других браузерах такого пункта нет.'}</div></div><button onclick="hintOff=true;try{sessionStorage.setItem('hint','1')}catch(e){};keepDraw()">×</button></div>`;
 }
-function card(i){
-  const closed=catClosed(S,i.c),ok=i.on&&!closed,fv=S.favs.includes(i.id),add=ok&&!noPrice(i);
-  return `<div class="cd ${ok?'':'off'}"><button class="ph" onclick="openItem(${i.id})" aria-label="${esc(i.n)}">${pic(i)}</button><button class="fv ${fv?'on':''}" onclick="togFav(${i.id})" aria-label="В избранное">${svgi('heart')}</button><button class="tx" onclick="openItem(${i.id})"><span class="nm">${esc(i.n)}</span><span class="pr">${i.on?(closed?'кухня закрыта':priceText(i)):'нет в наличии'}</span></button>${add?`<button class="add" onclick="quickAdd(${i.id},event)" aria-label="Добавить в корзину: ${esc(i.n)}">${svgi('plus')}</button>`:''}</div>`;
+function cardHtml(i,withAdd){
+  const closed=catClosed(S,i.c),ok=i.on&&!closed,add=withAdd&&ok&&!noPrice(i);
+  return `<div class="cd ${ok?'':'off'}"><button class="ph" onclick="openItem(${i.id})" aria-label="${esc(i.n)}">${pic(i)}</button><div class="cf"><button class="tx" onclick="openItem(${i.id})"><span class="nm">${esc(i.n)}</span><span class="pr">${i.on?(closed?'кухня закрыта':priceText(i)):'нет в наличии'}</span></button>${add?`<button class="add" onclick="quickAdd(${i.id},event)" aria-label="Добавить в корзину: ${esc(i.n)}">${svgi('plus')}</button>`:''}</div></div>`;
 }
+const card=i=>cardHtml(i,true);
 const pauseNote=()=>S.pause?`<div class="kn bad" style="padding:12px 14px;margin:0 0 14px;font-size:14px"><b>Приём заказов временно приостановлен.</b><br>Меню можно смотреть, а оформить заказ получится чуть позже. Мы скоро вернёмся.</div>`:'';
 const backBtn=()=>`<button class="ib" onclick="back()" aria-label="Назад">${svgi('back')}</button>`;
 const head=right=>`<div class="bar">${R.stack.length?backBtn():'<span class="ib-s"></span>'}<div class="logo">${BRAND}</div>${right&&right!='<span></span>'?right:'<span class="ib-s"></span>'}</div>`;
 const bannerList=()=>(Array.isArray(S.banners)?S.banners:[S.banner]).filter(b=>b&&b.on!==0&&(b.img||b.t));
 let bnI=0;
-/* крупные вырезанные фото для баннера; у остальных позиций в баннере обычное фото в круге */
-const HERO={'img/menu/mulled.webp':['img/hero/mulled.webp','wide steam'],'img/menu/elixir.webp':['img/hero/elixir.webp','tall']};
 function slideHtml(b,i){
   const bi=itemOf(S,b.item);
   if(b.img)return `<div class="bn-s"><button class="ban bimg" onclick="banGo(${i})" aria-label="${esc(b.t||'Баннер')}"><img src="${esc(b.img)}" alt="${esc(b.t||'')}" decoding="async" draggable="false"></button></div>`;
-  const it=bi||S.items[0],h=HERO[it.img];
-  const art=h?`<div class="cut ${h[1]}"><img src="${h[0]}" alt="${esc(it.n)}" draggable="false"></div>`:`<div class="art ph">${pic(it)}</div>`;
-  return `<div class="bn-s"><div class="ban" onclick="banGo(${i})">${art}<div class="tx">${b.k?`<small>${esc(b.k)}</small>`:''}<h3>${esc(b.t)}</h3><p>${esc(b.s)}</p><button class="go" onclick="event.stopPropagation();banGo(${i})">Попробовать ${svgi('go')}</button></div></div></div>`;
+  return `<div class="bn-s"><div class="ban t${i%2}" onclick="banGo(${i})"><div class="art">${pic(bi||S.items[0])}</div><div class="tx">${b.k?`<small>${esc(b.k)}</small>`:''}<h3>${esc(b.t)}</h3><button class="go" onclick="event.stopPropagation();banGo(${i})">Попробовать ${svgi('go')}</button></div></div></div>`;
 }
 function bannerHtml(){
   const L=bannerList(),j=(S.banner&&S.banner.bc)||'join';if(!L.length)return '';
@@ -255,10 +257,11 @@ function banGo(i){
 }
 /* «Повторить в 1 касание»: прошлый заказ целиком, с теми же добавками, по сегодняшним ценам */
 const lastLines=()=>(S.last||[]).filter(l=>{const i=itemOf(S,l.iid);return itemOk(i)&&!noPrice(i)&&!catClosed(S,i.c)&&i.vs[l.vi]});
+const thumbOf=i=>`<span class="th ph">${pic(i)}</span>`,thumb=id=>thumbOf(itemOf(S,id)||{n:''});
 function againCard(){
   const L=lastLines();if(!L.length||S.cart.length)return '';
   const names=L.map(l=>itemOf(S,l.iid).n+(l.qty>1?' × '+l.qty:'')).join(', '),sum=L.reduce((a,l)=>a+unit(l)*l.qty,0);
-  return `<button class="again" onclick="again()"><div><b>Как в прошлый раз?</b><span>${esc(names)}</span></div><em>+ ${rub(sum)}</em></button>`;
+  return `<div class="ord">${thumb(L[0].iid)}<button class="tx" onclick="openItem(${L[0].iid})"><b>${esc(names)}</b><span>${rub(sum)}</span></button><button class="add" onclick="again()" aria-label="Повторить заказ">${svgi('plus')}</button></div>`;
 }
 function again(){
   const L=lastLines();if(!L.length)return;
@@ -291,75 +294,85 @@ function stripLeave(){
   e.animate([{...from,transform:'none',opacity:1},{...from,transform:'translateY(-90px)',opacity:0,offset:.55},{height:'0px',marginBottom:'0px',paddingTop:'0px',paddingBottom:'0px',transform:'translateY(-90px)',opacity:0}],{duration:800,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});
   setTimeout(end,850);   // не по onfinish: если браузер приостановил анимацию, плашка всё равно уберётся
 }
+const POPULAR=['Капучино','Латте','Раф халва-арахис','Тёмный элексир Loco','Флэт уайт','Глинтвейн пряная ягода'];
+function popular(){
+  const ok=i=>itemOk(i)&&!noPrice(i),L=POPULAR.map(n=>S.items.find(i=>i.n==n)).filter(i=>i&&ok(i));
+  return L.length>=2?L:S.items.filter(ok).slice(0,6);
+}
 function home(){
   syncCart();
-  const gs=visGroups();if(!gs.includes(grp))grp=gs[0];
-  const cats=grpCats(grp);
   const rd=readyGet(),act=S.orders.filter(o=>S.mine.includes(o.id)&&o.st<3&&!(o.st==2&&rd[readyKey(o)]=='gone')).slice(-1)[0];
-  const sections=cats.map(c=>{
-    const all=S.items.filter(i=>i.c==c),list=all.slice(0,6);
-    return `<div class="sec"><h2>${esc(c)}</h2>${all.length>list.length?`<button onclick="openCat('${esc(c)}')">Смотреть все →</button>`:''}</div>${kitchenNote(c)}<div class="grid">${list.map(card).join('')}</div>`;
-  }).join('');
+  const mine=(act?`<button class="strip" ${act.st==2&&rd[readyKey(act)]=='seen'?`data-seen="${act.id}"`:''} onclick="go('order',{id:${act.id}})">${act.lines&&act.lines[0]?thumbOf(act.lines[0]):''}<div><b>Заказ №${ono(act)}</b><span>${['Принят','Готовится','Готов, заберите'][act.st]}</span></div>${svgi('arrow')}</button>`:'')+againCard();
   return `<div class="scr home">
-  <header class="hero">
-  <div class="bar"><div class="logo"><img class="lg" src="img/logo-wine.svg" alt="Loco"></div><div class="acts"><button class="ib" onclick="go('fav')" aria-label="Избранное">${svgi('heart')}</button><button class="ib" onclick="notifs()" aria-label="Уведомления">${svgi('bell')}${newsNew()?'<i class="dot"></i>':''}</button></div></div>
-  <h1 class="title">${esc(S.banner.head||'Меню')}</h1>
-  ${bannerHtml()}
-  </header>
-  <div class="hsheet">
+  ${topBar()}
   ${installHint()}
   ${pauseNote()}
   ${pushReady()}
-  ${act?`<button class="strip" ${act.st==2&&rd[readyKey(act)]=='seen'?`data-seen="${act.id}"`:''} onclick="go('order',{id:${act.id}})"><div style="flex:1"><b>Заказ №${ono(act)}</b><span>${['Принят','Готовится','Готов, заберите'][act.st]}</span></div>${svgi('arrow')}</button>`:''}
-  ${againCard()}
-  <div class="pills">${gs.map(g=>`<button class="${g==grp?'on':''}" onclick="setGrp('${esc(g)}')">${svgi(GRP_IC[g]||'cup')}${esc(g)}</button>`).join('')}</div>
-  ${sections}
-  </div></div>`;
+  ${bannerHtml()}
+  ${mine?`<div class="sec"><h2>Ваш заказ</h2></div>${mine}`:''}
+  <div class="sec"><h2>Популярное</h2><button onclick="tab('menu')">Всё меню →</button></div>
+  <div class="grid">${popular().map(i=>cardHtml(i,false)).join('')}</div>
+  </div>`;
 }
 const catId=n=>'c'+S.cats.findIndex(c=>c.n==n);
 function jumpCat(n){const e=document.getElementById(catId(n));if(e)e.scrollIntoView({behavior:'smooth',block:'start'})}
-function openCat(n){query='';tab('menu');jumpCat(n)}
+function openCat(n){query='';searchOn=false;grp=catOf(S,n).g;tab('menu');jumpCat(n)}
+let searchOn=false;
+function togSearch(){searchOn=!searchOn;query='';keepDraw();const e=$('.search');if(e)e.focus()}
+function menuItems(){const q=query.trim().toLowerCase();return S.items.filter(i=>q?i.n.toLowerCase().includes(q):catOf(S,i.c).g==grp)}
 function menu(){
-  const q=query.trim().toLowerCase();
-  return `<div class="scr">${head('')}
-  <input type="text" class="search" placeholder="Найти в меню" value="${esc(query)}" oninput="query=this.value;menuList()">
-  <div class="pills">${visCats().map(c=>`<button onclick="jumpCat('${esc(c)}')">${esc(c)}</button>`).join('')}</div>
-  <div id="ml">${menuHtml(S.items.filter(i=>!q||i.n.toLowerCase().includes(q)))}</div></div>`;
+  const gs=visGroups();if(!gs.includes(grp))grp=gs[0];
+  return `<div class="scr">${topBar()}
+  <div class="mh"><h1>Меню</h1><button onclick="togSearch()" aria-label="Поиск">${svgi('search')}</button></div>
+  ${searchOn?`<input type="text" class="search" placeholder="Найти в меню" value="${esc(query)}" oninput="query=this.value;menuList()">`:''}
+  <div class="utabs">${gs.map(g=>`<button class="${g==grp?'on':''}" onclick="query='';searchOn=false;setGrp('${esc(g)}')">${esc(g)}</button>`).join('')}</div>
+  <div id="ml">${menuHtml(menuItems())}</div></div>`;
 }
 function menuHtml(list){
-  const out=visCats().map(c=>{
-    const l=list.filter(i=>i.c==c);if(!l.length)return '';
-    return `<div class="gh" id="${catId(c)}">${esc(c)}</div><div style="height:10px"></div>${kitchenNote(c)}<div class="grid">${l.map(card).join('')}</div>`;
-  }).join('');
-  return out||'<div class="empty">Ничего не нашлось</div>';
+  const cs=visCats().filter(c=>list.some(i=>i.c==c));
+  return cs.map(c=>`${cs.length>1?`<div class="gh" id="${catId(c)}">${esc(c)}</div>`:`<i id="${catId(c)}"></i>`}${kitchenNote(c)}<div class="grid">${list.filter(i=>i.c==c).map(card).join('')}</div>`).join('')||'<div class="empty">Ничего не нашлось</div>';
 }
-function menuList(){const q=query.trim().toLowerCase();$('#ml').innerHTML=menuHtml(S.items.filter(i=>!q||i.n.toLowerCase().includes(q)))}
+function menuList(){$('#ml').innerHTML=menuHtml(menuItems())}
 function openItem(id){const it=itemOf(S,id);if(!itemOk(it))return;cust=newLine(it);go('item',{id})}
 const chips=(arr,on,fn,cls)=>`<div class="chs ${cls||''}">${arr.map(a=>`<button class="ch ${on(a)?'on':''}" onclick="${fn(a)}">${esc(a.t)}${a.em?`<em>${a.em}</em>`:''}</button>`).join('')}</div>`;
 const cupIc=h=>`<svg viewBox="0 0 24 24"><path d="M6 ${21-h}h11l-1 ${h-1}a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1zM5 ${21-h}h13"/></svg>`;
+const optRow=(name,val,fn)=>`<button class="orow" onclick="${fn}"><span>${esc(name)}</span><em>${esc(val)}</em>${svgi('next')}</button>`;
 function item(){
   const it=itemOf(S,R.p.id);if(!it||catOf(S,it.c).on===0){back();return}
   if(!cust||cust.iid!=it.id)cust=newLine(it);
-  const o=catOf(S,it.c).o,M=S.mods,fv=S.favs.includes(it.id),closed=catClosed(S,it.c),np=noPrice(it),ex=extrasFor(S,it).filter(e=>!e.top),tp=extrasFor(S,it).filter(e=>e.top),kit=!!catOf(S,it.c).kitchen,altOn=o.includes('milk')&&!!it.alt&&cust.milk>=0;
+  const o=catOf(S,it.c).o,M=S.mods,fv=S.favs.includes(it.id),closed=catClosed(S,it.c),np=noPrice(it),ex=extrasFor(S,it).filter(e=>!e.top),tp=extrasFor(S,it).filter(e=>e.top),kit=!!catOf(S,it.c).kitchen;
   let h=`<div class="scr item noNav">
   <div class="itop"><div>${backBtn()}<button class="ib ${fv?'fill':''}" onclick="togFav(${it.id})" aria-label="В избранное">${svgi('heart')}</button></div></div>
-  <div class="ihero ph">${pic(it)}</div>
+  <div class="ihero">${pic(it)}</div>
   <div class="isheet"><h1>${esc(it.n)}</h1>${it.d?`<div class="dsc">${esc(it.d)}</div>`:''}`;
   if(!np){
-    const L=it.vs.length==2?['M','L']:it.vs.length==3?['S','M','L']:[];
-    if(it.vs.length==1&&it.vs[0].l)h+=`<div class="lb">Объём <i>${esc(it.vs[0].l)}</i></div>`;
-    if(it.vs.length>1)h+=`<div class="sizes">${it.vs.map((z,i)=>{const p=altOn&&z.alt!=null?z.alt:z.p;return `<button class="sz ${cust.vi==i?'on':''}" onclick="cust.vi=${i};keepDraw()">${cupIc(11+i*3)}${L[i]?`<b>${L[i]}</b>`:''}<span>${esc(z.l)}</span><em>${rub(p)}</em></button>`}).join('')}</div>`;
-    (it.ch||[]).forEach(g=>{h+=`<div class="lb">${esc(g.t)}</div>`+chips(g.v.map((x,i)=>({id:i,t:x})),a=>cust.ch[g.k]==a.id,a=>`cust.ch['${g.k}']=${a.id};keepDraw()`)});
-    if(o.includes('milk')&&it.alt){const v=it.vs[cust.vi]||it.vs[0],dl=v.alt!=null?v.alt-v.p:0;h+=`<div class="lb">Молоко <i>${dl?'альтернативное +'+dl+' ₽':''}</i></div>`+chips([{id:-1,t:'Обычное'},...M.altMilks.map((m,i)=>({id:i,t:m}))],a=>cust.milk==a.id,a=>`cust.milk=${a.id};keepDraw()`,'scroll')}
-    if(o.includes('syrup'))h+=`<button class="row-b" onclick="syrSheet()">${svgi('drop')}<div><b>Сироп${cust.syr.length?' · '+cust.syr.length:''}</b><span>${M.syrups.length} вкусов, ${rub(M.syrupP)} за порцию</span></div>${svgi('arrow')}</button>${cust.syr.length?`<div class="picked">${cust.syr.map(i=>`<button onclick="togSyr(${i})" aria-label="Убрать">${esc(M.syrups[i])} ×</button>`).join('')}</div>`:''}`;
-    if(o.includes('sugar'))h+=`<div class="lb">Сахар и корица <i>бесплатно</i></div>`+chips([0,1,2,3].map(n=>({id:n,t:n?n+' лож.':'Без сахара'})).concat({id:'cin',t:'Корица'}),a=>a.id==='cin'?!!cust.cin:cust.sugar==a.id,a=>a.id==='cin'?`cust.cin=!cust.cin;keepDraw()`:`cust.sugar=${a.id};keepDraw()`,'scroll');
-    if(ex.length)h+=`<div class="lb">${kit?'Сделать вкуснее':'Добавки'}</div>`+chips(ex.map(e=>({id:e.id,t:e.n,em:e.p?'+'+e.p+' ₽':'бесплатно'})),a=>cust.ex.includes(a.id),a=>`togEx('${a.id}')`);
-    if(tp.length)h+=`<div class="lb">Топпинги</div>`+chips(tp.map(e=>({id:e.id,t:e.n})),a=>cust.ex.includes(a.id),a=>`togTp('${a.id}')`);
-    h+=`<div class="lb">Пожелание${kit?'':' баристе'}</div><textarea maxlength="140" placeholder="${esc(it.hint||'Например: погорячее')}" oninput="cust.note=this.value">${esc(cust.note)}</textarea>`;
+    if(it.vs.length>1)h+=`<div class="sizes">${it.vs.map((z,i)=>`<button class="${cust.vi==i?'on':''}" onclick="cust.vi=${i};keepDraw()">${esc(z.l)}</button>`).join('')}</div>`;
+    h+='<div class="orows">';
+    if(it.vs.length==1&&it.vs[0].l)h+=`<div class="orow"><span>Объём</span><em>${esc(it.vs[0].l)}</em></div>`;
+    (it.ch||[]).forEach(g=>{h+=optRow(g.t,g.v[cust.ch[g.k]]||'',`optSheet('ch:${g.k}')`)});
+    if(o.includes('milk')&&it.alt)h+=optRow('Молоко',cust.milk>=0?M.altMilks[cust.milk]:'Обычное',"optSheet('milk')");
+    if(o.includes('syrup'))h+=optRow('Сироп',cust.syr.length?cust.syr.map(i=>M.syrups[i]).join(', '):'Без сиропа','syrSheet()');
+    if(o.includes('sugar'))h+=optRow('Сахар и корица',[cust.sugar?cust.sugar+' лож.':'Без сахара',cust.cin?'корица':''].filter(Boolean).join(', '),"optSheet('sugar')");
+    const names=L=>L.filter(e=>cust.ex.includes(e.id)).map(e=>e.n).join(', ')||'Нет';
+    if(ex.length)h+=optRow(kit?'Сделать вкуснее':'Добавки',names(ex),"optSheet('ex')");
+    if(tp.length)h+=optRow('Топпинги',names(tp),"optSheet('tp')");
+    h+=optRow(kit?'Пожелание':'Пожелание баристе',cust.note||'Нет',"optSheet('note')")+'</div>';
   }
   if(closed)h+=`<div class="kn bad" style="margin:14px 0 0">Кухня закрыта. Блюдо можно заказать с ${S.kitchen.from}:00 до ${S.kitchen.to}:00</div>`;
-  h+=`</div><div class="buy">${np?'<button class="pill" disabled>Цену уточните у бариста</button>':`<div class="stp"><button onclick="cust.qty=Math.max(1,cust.qty-1);keepDraw()" aria-label="Меньше">−</button><b>${cust.qty}</b><button onclick="cust.qty=Math.min(9,cust.qty+1);keepDraw()" aria-label="Больше">+</button></div><button class="pill" ${closed?'disabled':''} onclick="addCust()">В корзину · ${rub(unit(cust)*cust.qty)}</button>`}</div></div>`;
+  h+=`</div><div class="buy">${np?'<button class="pill" disabled>Цену уточните у бариста</button>':`<button class="pill go" ${closed?'disabled':''} onclick="addCust()"><span>В корзину</span><span>${rub(unit(cust)*cust.qty)}</span></button>`}</div></div>`;
   return h;
+}
+/* добавки позиции: каждая строка открывает своё окно снизу */
+function optSheet(key){
+  const it=itemOf(S,cust.iid),M=S.mods;if(!it)return;
+  const again=`optSheet('${key}')`;let title='',body='',one=false;
+  if(key=='milk'){const v=it.vs[cust.vi]||it.vs[0],dl=v.alt!=null?v.alt-v.p:0;title='Молоко';one=true;body=(dl?`<p class="mu" style="margin:-6px 0 12px">Альтернативное +${dl} ₽</p>`:'')+chips([{id:-1,t:'Обычное'},...M.altMilks.map((m,i)=>({id:i,t:m}))],a=>cust.milk==a.id,a=>`cust.milk=${a.id};closeSheet();keepDraw()`)}
+  else if(key.startsWith('ch:')){const g=it.ch.find(x=>x.k==key.slice(3));title=g.t;one=true;body=chips(g.v.map((x,i)=>({id:i,t:x})),a=>cust.ch[g.k]==a.id,a=>`cust.ch['${g.k}']=${a.id};closeSheet();keepDraw()`)}
+  else if(key=='sugar'){title='Сахар и корица';body=chips([0,1,2,3].map(n=>({id:n,t:n?n+' лож.':'Без сахара'})).concat({id:'cin',t:'Корица'}),a=>a.id==='cin'?!!cust.cin:cust.sugar==a.id,a=>(a.id==='cin'?'cust.cin=!cust.cin':`cust.sugar=${a.id}`)+`;keepDraw();${again}`)}
+  else if(key=='ex'){title=catOf(S,it.c).kitchen?'Сделать вкуснее':'Добавки';body=chips(extrasFor(S,it).filter(e=>!e.top).map(e=>({id:e.id,t:e.n,em:e.p?'+'+e.p+' ₽':'бесплатно'})),a=>cust.ex.includes(a.id),a=>`togEx('${a.id}');${again}`)}
+  else if(key=='tp'){title='Топпинги';body=chips(extrasFor(S,it).filter(e=>e.top).map(e=>({id:e.id,t:e.n})),a=>cust.ex.includes(a.id),a=>`togTp('${a.id}');${again}`)}
+  else{title=catOf(S,it.c).kitchen?'Пожелание':'Пожелание баристе';body=`<textarea maxlength="140" placeholder="${esc(it.hint||'Например: погорячее')}" oninput="cust.note=this.value">${esc(cust.note)}</textarea>`}
+  $('#layer').innerHTML=`<div class="sheet" onclick="closeSheet();keepDraw()"><div onclick="event.stopPropagation()"><h3>${esc(title)}</h3>${body}${one?'':'<button class="pill" style="margin-top:16px" onclick="closeSheet();keepDraw()">Готово</button>'}</div></div>`;
 }
 /* 34 сиропа не помещаются на экране позиции: выбираются в отдельном окне с поиском */
 function syrSheet(){
@@ -421,13 +434,14 @@ function discBox(c,u){
 }
 function cart(){
   syncCart();geoKick();
-  if(!S.cart.length)return `<div class="scr">${head('<span></span>')}<div class="h2">Корзина</div><div class="empty">${svgi('cart')}<br>В корзине пока пусто.<br>Выберите что-нибудь вкусное.</div><button class="pill" onclick="tab('menu')">Перейти в меню</button></div>`;
+  const top=R.stack.length?head(''):topBar(),hist=myOrders();
+  if(!S.cart.length)return `<div class="scr">${top}<div class="h2">Заказы</div>${hist||`<div class="empty">${svgi('bag')}<br>Заказов пока нет.<br>Выберите что-нибудь вкусное.</div>`}<button class="pill" style="margin-top:14px" onclick="tab('menu')">Перейти в меню</button></div>`;
   const c=calc(),u=S.user;
   if(!c.disc)useDisc=0;
   const rm=remote(),pend=geoOn()&&GEO.st=='idle';   // пока местоположение не проверено, способ заказа и оплату не показываем
   if(rm){payM='online';if(tbl!='take'&&tbl!='hall')tbl=''}
   if(!payOn)payM='cash';
-  return `<div class="scr">${head('<span></span>')}<div class="h2">Корзина</div>${pauseNote()}${placeNote()}${VPN?`<div class="kn" style="padding:12px 14px;margin:0 0 14px;font-size:13px">Кажется, включён VPN: заказ может оформляться медленнее, а местоположение определяться неверно. Лучше отключить VPN.</div>`:''}
+  return `<div class="scr">${top}<div class="h2">Корзина</div>${pauseNote()}${placeNote()}${VPN?`<div class="kn" style="padding:12px 14px;margin:0 0 14px;font-size:13px">Кажется, включён VPN: заказ может оформляться медленнее, а местоположение определяться неверно. Лучше отключить VPN.</div>`:''}
   <div class="box">${S.cart.map((l,i)=>{const it=itemOf(S,l.iid),op=lineOpts(S,l);return `<div class="ln"><div class="th ph">${pic(it)}</div><div style="flex:1;min-width:0"><b>${esc(it.n)}</b><div class="o">${op.map(x=>esc(x.t)+(x.p?' (+'+x.p+')':'')).join(' · ')}${l.note?'<br>«'+esc(l.note)+'»':''}</div><div class="sm"><button onclick="cq(${i},-1)">−</button>${l.qty}<button onclick="cq(${i},1)">+</button></div></div><b>${rub(unit(l)*l.qty)}</b></div>`}).join('')}</div>
   ${pend?'':rm?`<div class="lab ${tblErr&&!tbl?'er':''}" id="tblb">Как заберёте${tblErr&&!tbl?' — выберите':''}</div>
   <div class="opts"><button class="opt ${tbl=='hall'?'on':''}" onclick="tbl='hall';keepDraw()">В заведении</button><button class="opt ${tbl=='take'?'on':''}" onclick="tbl='take';keepDraw()">С собой</button></div>
@@ -443,7 +457,11 @@ function cart(){
   :`<button class="bonus" onclick="go('bonus')"><div class="st">★</div><div><b>Копите бонусы</b><span>Создайте карту, и за этот заказ начислим баллы</span></div></button>`}
   <div class="lab">Комментарий к заказу</div><input type="text" maxlength="100" placeholder="Необязательно" value="${esc(gnote)}" oninput="gnote=this.value">
   <div class="box p"><div class="tot"><span>Сумма</span><span>${rub(c.sum)}</span></div>${c.spend?`<div class="tot"><span>Скидка ${c.disc}% бонусами</span><span>−${rub(c.spend)}</span></div>`:''}${u&&!c.spend?`<div class="tot"><span>Начислим бонусов</span><span class="pos">+${c.earn}</span></div>`:''}<div class="tot b"><span>К оплате</span><span>${rub(c.pay)}</span></div></div>
-  <button class="pill" ${orderBlock()?'disabled':''} onclick="placeOrder()">${orderBlock()?orderBlock():payM=='online'?'Оплатить '+rub(c.pay):'Оформить заказ'}</button></div>`;
+  <button class="pill" ${orderBlock()?'disabled':''} onclick="placeOrder()">${orderBlock()?orderBlock():payM=='online'?'Оплатить '+rub(c.pay):'Оформить заказ'}</button>${hist}</div>`;
+}
+function myOrders(){
+  const L=S.orders.filter(o=>S.mine.includes(o.id)).slice(-10).reverse();if(!L.length)return '';
+  return `<div class="gh">Мои заказы</div>${L.map(o=>`<button class="strip past" onclick="go('order',{id:${o.id}})">${o.lines&&o.lines[0]?thumbOf(o.lines[0]):''}<div><b>Заказ №${ono(o)}</b><span>${['Принят','Готовится','Готов, заберите','Выдан','Отменён'][o.st]} · ${rub(o.paid)}</span></div>${svgi('arrow')}</button>`).join('')}`;
 }
 function cq(i,d){S.cart[i].qty=Math.min(9,S.cart[i].qty+d);if(S.cart[i].qty<=0)S.cart.splice(i,1);save();keepDraw()}
 let srvAvail=false,placing=false;
@@ -501,7 +519,7 @@ function order(){
 const favRow=()=>`<button class="row-b" style="margin:0 0 14px" onclick="go('fav')">${svgi('heart')}<div><b>Избранное</b><span>${S.favs.filter(id=>itemOf(S,id)).length||'Пока пусто'}</span></div>${svgi('arrow')}</button>`;
 function bonus(){
   const u=S.user;
-  if(!u)return `<div class="scr">${head('')}<div class="h2">Профиль</div>${favRow()}
+  if(!u)return `<div class="scr">${head('')}<div class="h2">Профиль</div>${favRow()}${newsRow()}
   <div class="card" style="min-height:180px"><div class="lv">карта лояльности</div><div class="bal" style="font-size:28px;line-height:1.15;margin-top:12px">Копите баллы<br>за каждый заказ</div><div style="font-size:14px;opacity:.85;margin-top:12px;max-width:62%;position:relative">От ${S.bonus.rates[0]}% до ${S.bonus.rates[S.bonus.rates.length-1]}% бонусами с каждого заказа</div></div>
   <div class="box p">${S.bonus.welcome>0?`<div class="tot"><span>Приветственный бонус</span><b>+${S.bonus.welcome}</b></div>`:''}<div class="tot"><span>Начисление с заказа</span><b>${S.bonus.rates[0]}–${S.bonus.rates[S.bonus.rates.length-1]}%</b></div><div class="tot"><span>Скидка за бонусы</span><b>${stepsText()}</b></div></div>
   <p class="mu" style="margin:0 4px 10px">Бонусы начисляются только если не списываются бонусы.</p>
@@ -828,7 +846,7 @@ function persNews(t){
   return t.replace(new RegExp(nmRe+'\\s*[,:;—–-]\\s*','gi'),'').replace(new RegExp('\\s*[,—–-]?\\s*'+nmRe,'gi'),'').replace(/\s{2,}/g,' ').trim().replace(/^(\s*)(\S)/,(m,a,c)=>a+c.toUpperCase());
 }
 async function loadNews(){
-  try{const j=await api('news');const had=newsNew();news=j.news||[];if(newsNew()&&!had&&R.route=='home'&&!$('#layer').firstChild)keepDraw();newsBannerCheck()}catch(e){}
+  try{const j=await api('news');const had=newsNew();news=j.news||[];if(newsNew()&&!had&&R.route=='home'&&!$('#layer').firstChild)keepDraw();paintTabs();newsBannerCheck()}catch(e){}
 }
 /* плашка о новой новости внутри приложения: появляется сверху, уходит сама, закрывается свайпом или касанием; дальше новость только в колокольчике */
 let nbQ=[],nbShow=false;
@@ -856,9 +874,11 @@ function nbNext(){
   d.addEventListener('touchend',()=>{if(dy<-30){close(false)}else{d.style.transform='';if(!done&&y0!==null&&Math.abs(dy)<8)close(true);else timer=setTimeout(()=>close(false),3000)}y0=null});
   d.addEventListener('click',()=>{if(!('ontouchstart' in window))close(true)});
 }
+const newsRow=()=>`<button class="row-b" style="margin:0 0 14px" onclick="notifs()">${svgi('bell')}<div><b>Уведомления</b><span>${newsNew()?'Есть новые':news.length?'Новости кофейни':'Пока новостей нет'}</span></div>${svgi('arrow')}</button>`;
 function notifs(){
   const fd=t=>new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
   if(news.length)try{localStorage.setItem('lc_news_seen',String(news[0].id))}catch(e){}
+  paintTabs();
   $('#layer').innerHTML=`<div class="sheet" onclick="closeSheet()"><div onclick="event.stopPropagation()" style="max-height:80vh;overflow:auto"><h3>Уведомления</h3>
   ${S.user&&S.user.srv&&pushSt=='on'?`<div class="hrow"><span>Уведомления о готовности заказа включены<small>Придут на это устройство</small></span><button class="pill o" onclick="pushOff().then(notifs)">Выключить</button></div>`:''}
   ${news.length?news.map(n=>`<div class="hrow"><span><b>${esc(persNews(n.title))}</b>${n.body?`<br>${esc(persNews(n.body))}`:''}<small>${fd(n.t)}</small></span></div>`).join(''):'<p class="mu">Пока новостей нет</p>'}
@@ -957,17 +977,17 @@ function tick(){
   if(ch){saveAll();const a=document.activeElement;if(['order','home','cart'].includes(R.route)&&!(a&&['INPUT','TEXTAREA'].includes(a.tagName)))keepDraw()}
 }
 /* фон страницы под цвет низа текущего экрана: если iOS оставит под приложением полоску, она сольётся с экраном */
-const PAGE_BG={hero:'#4a0313',light:'#fdf7e8'};
+const PAGE_BG={hero:'#43472e',light:'#fdf7e8'};
 function setPageBg(){
-  const sc=document.querySelector('#view .scr.home:not(.sp-under)'),sh=sc&&sc.querySelector('.hsheet');
-  const b=PAGE_BG[sc&&(!sh||sc.scrollTop<sh.offsetTop-30)?'hero':'light'];
+  const sc=document.querySelector('#view .scr.item'),sh=sc&&sc.querySelector('.isheet');
+  const b=PAGE_BG[sc&&(!sh||sc.scrollTop<sh.offsetTop-40)?'hero':'light'];
   [document.documentElement,document.body,$('#shell')].forEach(e=>{if(e.style.backgroundColor!==b)e.style.backgroundColor=b});
   const tc=document.querySelector('meta[name=theme-color]');if(tc&&tc.content!==b)tc.content=b;
   // iOS перечитывает цвет под часами, только когда у верхней кромки появляется новый элемент: полоску пересоздаём при смене цвета
   let t=$('#topc');
   if(!t||t.dataset.c!==b){if(t)t.remove();t=document.createElement('div');t.id='topc';t.dataset.c=b;t.style.backgroundColor=b;document.body.appendChild(t)}
 }
-document.addEventListener('scroll',e=>{const c=e.target.classList;if(c&&c.contains('home'))setPageBg()},true);
+document.addEventListener('scroll',e=>{const c=e.target.classList;if(c&&c.contains('item'))setPageBg()},true);
 /* в режиме приложения iOS иногда отдаёт окну высоту меньше экрана: растягиваем оболочку на недостающее */
 const safeTop=()=>{const p=document.createElement('i');p.style.cssText='position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top)';document.body.appendChild(p);const h=parseFloat(getComputedStyle(p).paddingTop)||0;p.remove();return h};
 function fitGap(){
