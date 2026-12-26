@@ -312,6 +312,7 @@
   /* ---------- ярлычок «демо»: переход между тремя приложениями и пароли ---------- */
   addEventListener('DOMContentLoaded', () => {
     if (window.parent !== window || document.documentElement.hasAttribute('data-doc')) return;   // не в предпросмотре и не на страницах документов
+    if (location.pathname === BASE_PATH || location.pathname === BASE_PATH + 'index.html') return;   // в гостевом приложении ярлычка нет, только у баристы и владельца
     const box = document.createElement('div');
     box.id = 'lc-demo';
     box.innerHTML = '<button type="button" class="t" aria-expanded="false">демо</button><div class="p" hidden><b>Демо-версия Loco</b>' +
