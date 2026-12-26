@@ -141,6 +141,7 @@ function draw(animate=true){
   if(sc&&R.keep!=null){sc.scrollTop=R.keep;R.keep=null}
   const bt=v.querySelector('.bn-t');if(bt&&bnI)bt.scrollLeft=bnI*bt.clientWidth;
   if(r!='splash')bdMaybe();
+  stripArm();
 }
 function keepDraw(){if(document.getElementById('swUnder'))return;   /* идёт свайп назад: не перерисовываем */
   const sc=$('#view').firstChild;R.keep=sc?sc.scrollTop:0;draw(false)}
@@ -224,11 +225,36 @@ function again(){
   toast(L.length<(S.last||[]).length?'Часть позиций сейчас недоступна: добавили остальные':'Прошлый заказ в корзине');
   tab('cart');
 }
+/* Плашка «Готов, заберите»: если гость уже видел на экране заказа, что заказ готов, на главной она висит ещё 5 секунд,
+   уезжает вверх и больше не появляется. Непросмотренный готовый заказ остаётся на главной. */
+const READY_KEY='lc_ready';
+const readyGet=()=>readJSON(READY_KEY)||{};
+const readyKey=o=>o.id+':'+(o.sid||0);
+function readySet(o,v){const r=readyGet(),k=readyKey(o);if(r[k]=='gone'||r[k]==v)return;r[k]=v;try{localStorage.setItem(READY_KEY,JSON.stringify(r))}catch(e){}}
+let stripT=0;
+function stripArm(){
+  if(R.route!='home'){clearTimeout(stripT);stripT=0;return}
+  if(stripT||!document.querySelector('#view .scr:not(.sp-under) .strip[data-seen]'))return;
+  stripT=setTimeout(stripLeave,5000);
+}
+function stripLeave(){
+  stripT=0;
+  const e=document.querySelector('#view .scr:not(.sp-under) .strip[data-seen]');
+  if(R.route!='home'||!e)return;
+  if(document.hidden||document.getElementById('swUnder'))return stripArm();   // экран не виден: отсчитаем заново
+  const o=S.orders.find(x=>x.id==e.dataset.seen),calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const from={height:e.offsetHeight+'px',marginBottom:getComputedStyle(e).marginBottom,paddingTop:getComputedStyle(e).paddingTop,paddingBottom:getComputedStyle(e).paddingBottom};
+  const end=()=>{if(o)readySet(o,'gone');e.remove()};
+  if(calm||!e.animate)return end();
+  e.style.overflow='hidden';e.style.pointerEvents='none';
+  e.animate([{...from,transform:'none',opacity:1},{...from,transform:'translateY(-90px)',opacity:0,offset:.55},{height:'0px',marginBottom:'0px',paddingTop:'0px',paddingBottom:'0px',transform:'translateY(-90px)',opacity:0}],{duration:800,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});
+  setTimeout(end,850);   // не по onfinish: если браузер приостановил анимацию, плашка всё равно уберётся
+}
 function home(){
   syncCart();
   const gs=visGroups();if(!gs.includes(grp))grp=gs[0];
   const cats=grpCats(grp);
-  const act=S.orders.filter(o=>S.mine.includes(o.id)&&o.st<3).slice(-1)[0];
+  const rd=readyGet(),act=S.orders.filter(o=>S.mine.includes(o.id)&&o.st<3&&!(o.st==2&&rd[readyKey(o)]=='gone')).slice(-1)[0];
   const sections=cats.map(c=>{
     const all=S.items.filter(i=>i.c==c),list=all.slice(0,6);
     return `<div class="sec"><h2>${esc(c)}</h2>${all.length>list.length?`<button onclick="openCat('${esc(c)}')">Смотреть все →</button>`:''}</div>${kitchenNote(c)}<div class="grid g3">${list.map(card).join('')}</div>`;
@@ -239,7 +265,7 @@ function home(){
   ${installHint()}
   ${pauseNote()}
   ${pushReady()}
-  ${act?`<button class="strip" onclick="go('order',{id:${act.id}})"><div style="flex:1"><b>Заказ №${ono(act)}</b><span>${['Принят','Готовится','Готов, заберите'][act.st]}</span></div>${svgi('arrow')}</button>`:''}
+  ${act?`<button class="strip" ${act.st==2&&rd[readyKey(act)]=='seen'?`data-seen="${act.id}"`:''} onclick="go('order',{id:${act.id}})"><div style="flex:1"><b>Заказ №${ono(act)}</b><span>${['Принят','Готовится','Готов, заберите'][act.st]}</span></div>${svgi('arrow')}</button>`:''}
   ${againCard()}
   <div class="pills">${gs.map(g=>`<button class="${g==grp?'on':''}" onclick="setGrp('${esc(g)}')">${svgi(GRP_IC[g]||'cup')}${esc(g)}</button>`).join('')}</div>
   ${bannerHtml()}
@@ -411,6 +437,7 @@ async function placeOrder(){
 function order(){
   const o=S.orders.find(x=>x.id==R.p.id);if(!o){tab('home');return}
   const names=['Принят','Готовится','Готов, заберите!','Выдан','Отменён'];
+  if(o.st==2&&R.route=='order'&&!document.hidden&&!document.getElementById('swUnder'))readySet(o,'seen');
   return `<div class="scr noNav"><div class="bar">${backBtn()}<div class="logo">${BRAND}</div><span class="ib-s"></span></div>
   <div class="mu">Заказ №${ono(o)} · ${o.table=='take'?'с собой':o.table=='hall'?'в заведении, стол — по приходу':'стол '+o.table}</div>
   <div class="stat" style="margin-top:10px">${o.ps=='pending'&&o.st==0?'Ждёт оплаты':names[o.st]}</div>
