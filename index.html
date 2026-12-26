@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#fdf7e8">
 <link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="css/guest.css?v=3">
+<link rel="stylesheet" href="css/guest.css?v=4">
 </head>
 <body>
 <script src="js/config.js?v=3"></script>
@@ -211,14 +211,6 @@ function banGo(i){
   if(R.route!='home')tab('home');else keepDraw();
   setTimeout(()=>{const e=document.querySelector('#view .pills');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})},80);
 }
-function bonusCard(){
-  const u=S.user,B=S.bonus,j=S.banner.bc||'join';
-  if(!u){const mx=Math.max(...B.rates);return `<button class="bc bc-${j}" onclick="go('bonus')"><div class="bc-t"><div class="st">★</div><div class="bc-n"><b>Бонусная карта</b><span>До ${mx}% с заказа${B.welcome>0?` · +${B.welcome} в подарок`:''}</span></div><span class="bc-go">Создать</span></div></button>`}
-  const k=level(u),T=B.thresholds,last=k>=T.length-1,need=last?0:T[k+1]-u.total,pc=last?100:Math.max(4,Math.min(100,Math.round((u.total-T[k])/(T[k+1]-T[k])*100)));
-  const nm=(u.name||'').trim().split(/\s+/)[0]||'гость';
-  return `<button class="bc bc-${j}" onclick="go('bonus')"><div class="bc-t"><div class="st">${esc(nm[0].toUpperCase())}</div><div class="bc-n"><b>${esc(nm)}</b><span>Уровень «${esc(B.names[k])}» · ${B.rates[k]}%</span></div><div class="bc-s"><b>${u.bonus.toLocaleString('ru-RU')}</b><span>бонусов</span></div></div>
-  <div class="bc-p"><i style="width:${pc}%"></i></div>${j=='mini'?'':`<div class="bc-f"><span>${last?'Высший уровень':`До «${esc(B.names[k+1])}» ещё ${rub(need)}`}</span><span class="bc-m">Подробнее ›</span></div>`}</button>`;
-}
 /* «Повторить в 1 касание»: прошлый заказ целиком, с теми же добавками, по сегодняшним ценам */
 const lastLines=()=>(S.last||[]).filter(l=>{const i=itemOf(S,l.iid);return itemOk(i)&&!noPrice(i)&&!catClosed(S,i.c)&&i.vs[l.vi]});
 function againCard(){
@@ -237,9 +229,9 @@ function home(){
   const gs=visGroups();if(!gs.includes(grp))grp=gs[0];
   const cats=grpCats(grp);
   const act=S.orders.filter(o=>S.mine.includes(o.id)&&o.st<3).slice(-1)[0];
-  const sections=cats.map((c,k)=>{
+  const sections=cats.map(c=>{
     const all=S.items.filter(i=>i.c==c),list=all.slice(0,6);
-    return `<div class="sec"><h2>${esc(c)}</h2>${all.length>list.length?`<button onclick="openCat('${esc(c)}')">Смотреть все →</button>`:''}</div>${kitchenNote(c)}<div class="grid g3">${list.map(card).join('')}</div>${k==0?bonusCard():''}`;
+    return `<div class="sec"><h2>${esc(c)}</h2>${all.length>list.length?`<button onclick="openCat('${esc(c)}')">Смотреть все →</button>`:''}</div>${kitchenNote(c)}<div class="grid g3">${list.map(card).join('')}</div>`;
   }).join('');
   return `<div class="scr">
   <div class="bar"><button class="ib" onclick="go('fav')" aria-label="Избранное">${svgi('heart')}</button><div class="logo">${BRAND}</div><button class="ib" onclick="notifs()" aria-label="Уведомления">${svgi('bell')}${newsNew()?'<i class="dot"></i>':''}</button></div>
