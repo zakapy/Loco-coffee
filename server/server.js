@@ -832,6 +832,7 @@ function checkMenu(lines) {
     const vs = Array.isArray(it.vs) && it.vs.length ? it.vs : [{ p: 0 }];
     const texts = l.opts.map(o => o.t);
     const v = vs.find(x => x.l && texts.includes(x.l)) || vs[0];
+    if (!(+v.p > 0)) throw stale(); // цена не назначена: позиция видна в меню, но не продаётся
     let exp = (+vs[0].p || 0) + (+v.p || 0) - (+vs[0].p || 0);
     if (mods && cat) {
       const o = Array.isArray(cat.o) ? cat.o : [];
