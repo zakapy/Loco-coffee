@@ -2,9 +2,19 @@
    Сначала кэш, обновление в фоне (приложение открывается сразу). API, панели баристы и владельца не кэшируются. */
 const CK='loco-shell-v3';
 const BASE=new URL(self.registration.scope).pathname;
+/* Видео-заставка из кэша: iPhone запрашивает видео кусками (Range), поэтому из сохранённого файла отдаём нужный кусок. */
+async function video(e,r){
+  const c=await caches.open(CK),hit=await c.match(r.url);
+  if(!hit){e.waitUntil(c.add(r.url).catch(()=>{}));return fetch(r)}   // ещё не сохранено: играем из сети и параллельно кладём в кэш
+  const m=/bytes=(\d*)-(\d*)/.exec(r.headers.get('range')||'');if(!m)return hit;
+  const b=await hit.arrayBuffer(),n=b.byteLength;
+  let from=m[1]?+m[1]:n-+m[2],to=m[1]&&m[2]?Math.min(+m[2],n-1):n-1;
+  return new Response(b.slice(from,to+1),{status:206,headers:{'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Range':'bytes '+from+'-'+to+'/'+n,'Content-Length':String(to-from+1)}});
+}
 /* Сначала кэш, обновление в фоне: приложение открывается сразу, без ожидания сети. Если версия страницы изменилась, клиентам уходит 'lc-updated'. */
 self.addEventListener('fetch',e=>{
   const r=e.request,u=new URL(r.url);
+  if(r.method==='GET'&&u.origin===location.origin&&u.pathname.endsWith('.mp4')){e.respondWith(video(e,r));return}
   if(r.method!=='GET'||u.origin!==location.origin||/^(api|staff|admin|consent|privacy|seller|terms)(\/|$)/.test(u.pathname.slice(BASE.length))||u.pathname.includes('/api/'))return;   // документы всегда свежие, без кэша
   e.respondWith((async()=>{
     const c=await caches.open(CK);
@@ -24,7 +34,7 @@ self.addEventListener('fetch',e=>{
     try{return await net}catch(x){return (await c.match(r,{ignoreSearch:true}))||Response.error()}
   })());
 });
-self.addEventListener('install',()=>self.skipWaiting());
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CK).then(c=>c.add(BASE+'img/splash.mp4')).catch(()=>{}))});
 /* при обновлении сервис-воркера старые кэши удаляются, а открытые окна один раз перезагружаются: гость сразу получает новую версию без переустановки закладки */
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
   const keys=await caches.keys(),old=keys.filter(n=>n.startsWith('loco-shell-')&&n!==CK);

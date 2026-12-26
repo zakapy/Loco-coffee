@@ -14,15 +14,24 @@
 <meta name="apple-mobile-web-app-title" content="Loco">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#fdf7e8">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="img/launch/750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="img/launch/828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="img/launch/1320x2868.png">
 <link rel="stylesheet" href="fonts/v2/fonts.css">
-<link rel="stylesheet" href="css/guest.css?v=7">
+<link rel="stylesheet" href="css/guest.css?v=8">
 </head>
 <body>
 <script src="js/config.js?v=3"></script>
 <script src="demo/runtime.js?v=4"></script>
 <script src="lib/qrcode.js"></script>
 <script src="js/core.js?v=3"></script>
-<div id="shell"><div class="splash" id="boot"></div><div id="view"></div><div id="tabs"></div><div id="layer"></div><div id="offqr"></div></div>
+<div id="shell"><div class="splash" id="spl" role="button" tabindex="0" aria-label="Открыть меню" onpointerdown="spDown(event)" onpointermove="spMove(event)" onpointerup="spUp(event)" onpointercancel="spUp(event)" onkeydown="if(['Enter',' ','ArrowUp'].includes(event.key)){event.preventDefault();spGo()}" onwheel="if(event.deltaY>15)spGo()"><img class="sp-media sp-still" data-src="img/splash.webp" alt="Loco"><video class="sp-media" muted playsinline autoplay preload="auto" aria-hidden="true" disablepictureinpicture poster="data:image/webp;base64,UklGRmAUAABXRUJQVlA4IFQUAACw+wCdASocApIEPp1OpE2lvKemIdPoS5ATiWlu//+99E/QudFFUX10mn5JPMC8kfd7TL1ef0jo3XzjFVK+U/Lwz9u49Odt+MUdWbieQB+LQ26I+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImOH9XbOHwhg+siY4f1ds4fCGD6yJjh/V2zh8IYPrImN8NrLwvNW4mxDNiLoCDmzT4QwfWRMcP6ucr5g4P/+lhnDx4lUDLaMkUf/iCJmzH3zeCaC+2vHIB/70yLD+rkAg6bVyVU545CS2nY/Tjboj6yJjh/VNjst819j1lZuygAd2+4IusuFn1C2rn79FNtZH9CQWKbrR+xS/eIAGr/qsliUHNTHN5lQkOynMRTdJN+rtnD4QwfV9Q98GVmgtNLKO8ryMVJzxmLICsyIs5Z5apGlQkAy/14dBeshsGXq4vCeLOjs9lNnYMpV2boj6yJjh/VQ2o7kjEL49SXAFJhjCjU2BzuOsMS4UrTJPn72A0ID2VPD1s19PXn4v1hUzpe16yJjh/V2x9stqoMM50v63fWDvPWeIlxZPcMJGdpu4Bw+TpVsAp1nVyYaQFn+nboj6yJjh/V2gJGbpaT/ilkofwyEqxinAXe475BbviDb4wzS45M5kuoPbvThWgm9Omat51WlbIzBdPrZpQZr/Fw0H12Hwhg+siY4b6aSaPav33X2JwxJaj0fsoLElKwgYSAg/9PNP5SC+b7SFy2lbmhMbxxzzB/VI3BceTt2TcCa43o+YClw78VGn6I+siY4f1c54XZy5n6hojcpaX+TciG6nNjVWHv91se/gy3rJFPWX4yHCoKubyDQRWjhZV1ds4fCGD6x6Kd+cGHp8qGJaqET9RiP5utjR+uOBLuqE5rp6v7h1Pap4QrhSIBxh1+QwfWRMcP6uaQBSb1toDDIh1y3bYj02DNEXzjQx6xKzH4YJo29HpDo/zU/D0SOzMu4TqldTT2USH/202YHxlRnHPjItkhDGUeiJjh/V2zh70LubwvjEmE6mMC/CVKKISJfuz1ZwFZMtkc1Ebha2r6jIgc6mxWz3cxBKHOiM3jl96NftXkBlE4iH+xdZExw/q7ZwoZNZ6ToVJcC8do0kvtEfeZB/BAQQ2NChVlCJOo+EXMDNN07CVSpr5Qj6yJjh/V2zhMMN/X/8ATRQeSLfKrVT/Ep5kcnSIWzdDoTCdW9GBDTmsP0qixg7O2hzaZAwoucfEE0bdEfWRMcPvHvClZxDSLWzaDay/o+2FluNsvOlm/oT6ABGCGWcPUeXVh0I5t9zaHuy6UnnO5WJ+XxIvEUUIu4+qcMMurtnD4QwfV9YoQnEaNLmB4uq1WfdwBlA2kHgWiqOOGSdewQbIuq4Hu23CNR7/kcwFfgOPLzfZuTueb1SLvYzpLJl8Q26I+siY81nUXQCOeTqTQbV6qWxQXAnfETpNRhSC9atgo/CRgaybcObjTNu07LN4gJ8HRMcP6u28KKmgiCNQGh2Vvywluh//UZjH9iLWZmF6kZ0Ntox82aj5592WWKZWOHsZWj1af/DWRMcP6ueATNnTLqybTgn8lginj0hnNhLAMzCZHGZxuH6ptcffDnVE6CEQCppZvKrTu40v917K0hlwmAsS+P8IbdEscCvxalynCGGi2NpHOXslpsqsYvu4PlRH1kTHD+rtoRkhEgCmp98uOo/NjZp8IYPrImOH/SL/b3ENGL4/wht0R9ZExw/q7Zw+EMH1kTHD+rtnD4QwfWRMcP6u2cPhDB9ZExw/q7Zw+EMH1kTHD+rtnD4QwfWRMcP6u2cPhDB9ZExw/q7Zw+EMH1kTHD+rtnD4QwfWRMcP6u2cPhDB9ZExw/q7Zw+EMH1kTHD+rtnD4QwfWRMcP6u2cPhDB9ZExw/q7Zw+EMH1kTHD+rtnD4QwfWRMcP6u2cPhDB9ZExw/q7Zw+EMH1kTHD+rtnD4QwfWRMcP6u2cPhDB9ZExw/q7Zw+EMH1kTHD+rtnD4QwfWRMcP6pgA/v+sYuaX6k4wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAf5JvMfWFgEF1q1M7ozMUi9/VkNtDWg3AqPYfyMmqnOuzZT1Y3zHVIM1xOgYH6Mo0j+9hRMX3Q84bKa8+EgBQ9KBvExYXEAUBeuuYxtbuikAy7ikSKSlNa7r+kFqIzr37AcnNLrj+fL/NP6RtV5dXiXT0jgW/7qhFkIA0+OeeRXGkRskNk9ixlVaLuQP+csRJHGni55njwihXFT7r1cVKlvrZcVcDZbzpHsR2iZDwYMQL9+UQ1SP9XPxSYkpM5TpO3ye22QQXvsYbWma01pyqMxFjzX1HPacorvrp8+szITWuhyUK93VhxZgtcZKfpjDNHx/tJmSza/p4pt7zr6K4SZm/02KeT6diY1QdY0RiOofVIvrZVXifsqtMITLcmIRGqlTmEMe3VREI6FuJaqVncqQN3hFnAQJAMzodk6LFu9iTT/Rz5V2fl/u5AvX1pNMXxkwA/AI3iOkpf5KewuD6EuRpCqGC0amLG6jFkOlZwgReh+SHAPdfqzGVnpeuHcflo75tSpmEZmizLTNXgdOXValm8Sczvgh+wb3tVbH/flQon2nrLnYtsNPhS1dpbUnxpYrTHbQqjKNfbb4+ncbK7rsymx6xHw4FOFLYSS/7C4qy8N9RIlmwPZpBSxgiBpDnlMLUjFXhvIXWzh3VyWxurMCMME1MHM6ftAOP6qbErb66VJl94DjhmZIG75XbXZnVCGpbo5Re1aL16yh/aYqszaT6BO45eBHEx2bY6SFJ9GJDv/br2Wc02nhuOH26Hn6icRm2DXFNDBjJJBJ9dStLGCYTTP0aOkqXvlpS0/EorAGD81I50Qr8oxJQA9fUkB/eEOYRTPO5oDF26hVetAR9XvU7O6nmFIoEgTWWVIUTZ6LnaQ61n4/roOY3BqNVizUOOyWzDvPJsvu3bIp2GxzdjLlvTKx5uuNTvy4CUQTeua1x2wDDIjO8KXsm1J4gQ4z7C7VqrMCID+YNlXk0mWj3k/PUvJFQUoXyMbM2jY993Se9Qb4u3tLn3ZdLKay6W1G/5r++T+xTv1Dz1z/+uw3Iyb0GZ4DPcuru8SXcYZmU/+2JA1ARMiXsJYGStuWdUNKSA/TSFrG+f6LD5UFTJbt5YHWy2mJz8D2FxqnemTqe62KacmYjn8uGbwOYGX8dODHxw6eAtZ9SVEFWX/9K5/WmSu3ANcs1Gjt6eStzXtBPTWqx4BNlBla3m+zjVZFkgIYU0x0+c0Ef9f8mt2n/UmFmYLiNSRAKNrXytSNs0L4Tnd8q7hMh10zUl/vu9015jYzylPNO0A+QJVpCLUiDecV/KOAFvDAQXl6N3QmIYqjqPtpysVeac4vpWUa6hYzjgA0tXs5UY6wAwBCl+oqihbZ7CBlrAfmRAo+Rha8mYeJGx8JEq6RhffrhxJPEMaos663pDNr0w5EjKjCFP0VvT7iK4b4jHp/0aGEwiL1DFH1qCibIOvFMyU9++m/h2Rb22xY3cMcdq6jtGdSR7UmT9VAqOKdiBKfi4m9hgmtuTpic0fLRDETCoNX7xf4MC3Z04AMDlq2XiRvpc3NHKpe0RrsBoUW4ikyW2zKpau6KEj8TUVtL7vB52P2AM0o99qFWziBCeFHfCsBCIbErDJqJfAOmFTZOT/bK2axf25RuPMBnPtGIeay4q6Zs5xUZLsucsTDCgyXl168Ab2lkbLDbYpW4bl7w131MvUjrTHL8Aj/Jamu+eRRgKYX4F2ECOci3eNI/aqB1CkoAVsJAxyRUKTPY7fpZq1ryYRYWVTqi9u58qSPfMY6lVw/SagSCZJed6IRhvcGsvQ7z+KkgYAHHCW4H3AvjYkQ/YeOKQZLpqcUv74nh5GPm1RgKlw5p0uTOSWwi9REC0sbQGCj9/pt2lDx7v3zz7X7S2AairgxUumm3PZGkcXIcJG4oquTe+HvKkrAVk08v1Hb1RuxpEoiJVDb4vzdWVbSv0I6BzT07CvbiU1gIKrYUzoufPgWElTceVgNw1B9I8TVb6o0zRiRCylWX1NpFbW11rb4Ybm4zP5wMvpJULEd/7Ofobb6/CZd7E1wYoqQtyWiAlQPTvCA3NAViMfO8PHnd0A2ulgxK1NAjIZS576iYM75iUiVGwBlBWA+kz3GZ/8M6JWoOUzG99wx7av/LVIoarzGj6GmAo38G8GegmgB4RNodlClJAYGc3+JdcpvTMOeoa25vS0GCd1PY4Su7kU3j8qK81qm4oRr2PuIChVQEBISv9ZRhUpsPYDkj6IqNqjiYX6XSobJH5LYUwbrpeGMgnQETRPSo95c8N8fIljQbvvQCdZ48vyRFdyDZWaarWPBUssBW+7kpJ2/pKZhfpY3IMtcTnzGr7109SrTfOkJEnlnRnw663JapLgyP57P4K9n8HaVZ4ra5E1dJNiMS5Vgvc60lBzG93yq7LK5mpgry6IdM/bhHVt7Mv7C5O1loe00254mymVHjqzKk4rZOMYzi3xBCso8/PCsOadJcpXpmDb2dPphkvj9trkTQzRIAQpxhI1945gL6wRs2Cqkbqk+Om78aXFAc64u9DgV/ye6da0x3+o98uzpDo8bRaQnkgeldAHPZoCqt6FOvyA4dnspW336nuaOhoT0LHTqHLOLOiF6YnWvwzfiu9Hf/uJgsPMNQdxNXFcFcI3BK7CoTEZcs7r2QZeIEplE2rlvp1AzCFIQ89yfnqRk8ogHObtW6YwPeXd+ubGqdqAn4yHxDnDTQQ5vXbO5MR2y4bi1f2xW35IHK2lUCB+44BXbnTvYpDfRHtinTCdQqkgnADw9vOtBxvWbOHc5U+oRwK+0fgvE7iWszEbCcJtHG8y8wst5Pf8BkqH9z7eYYEiEZf7Lrmp4LkzH3tB886JoUGhnSkwHAb9ncI5pRtQJKtC7mJAWIFd8UjlgztcWpe/qSxIxu+o0rAUEYCcCc5HEX7IK4n1uBTmGN1o8jP5XCZLRDMDghiPDSk21DR/VSHQC6EEjSfCvn+aiB/3+jCXGzCYt4xnfyDxGNpBMzBs4hz8aH3qy66GwYVeOHkDNon9qswOz9d4sQSpASx8pXwh+rkwwdMxgDDJPS9rkfL+0ytQqioxBV8kq5KStOJ/xA8NgyaGFMVz7gFe5ova9h8ZX6nPgQC3YKaMgn5CIe2rLhIJkAvQf1NMDcJaQ8vAgO84eyLClv6bxSdJtQiNsC4F+PnNA0GCTQc2YrWj5BiX7mLK2zunCO0m9mVUFBX9xcegOGuV33vgyNIKa23wBqDfNsaoI4B2H2LRKV414njCCAMTdUZz3owSN23mFJTQXU0mjXiHqEILO88ZyzHO//5h1DTJHSJ+yvhH33kxAHSPmVl2LEdE9mF4K4AtQm4/e7JPeWn7xyEoGvi+Y7EpZHqryhqZ7Jrw+zxvuMTvXp5Z92xr0+iFDuKWSpnj4+B6gF+3e7sOKFSU70+QS7N/xhrVECavQevjl2alL3ObEIOJXXSI6bSnOfHH81Wj3CiDom2vZSa/zGR7Pcl62htVi4IXHhslgHi0YnMW8X6SdWXkuzzutvU9AD6k5kcZ0dG/jV0IklfwPi8PpADpGYKUqiHXks1/IVCFOVrggPJ/qk5pwEVBqRnnUJqAEmDvcU2bf/k8EDq6Q6kLG7P8eQv896SvmMlVVld9Ox0pVq2tODtNZ332lEEropct3nQoX8uLZhObBhUbgaJ5HBfTKhcsNdDL8FFSnvbhFEDa8j509ICh+AmTPOXmNVDdK4xLoiMaMIXWHkXCAwLS7X0y07yqn/8FKdYsdVoXSxnGW0vzKTiQqr6tiK7+UMA1A9wKnp3eVA0+edJ4GLww0STodSIRCetweElErs2fg6eQ7AwhyAN79gVEsni1e+gLxZz34UR6w8xmmJr24AAGc+0FrgLH6FkdijRhACkjImxiHFyYKPQGHMNY5e4iMAOJZe9rnh6Aj7TSy2nFJo5rnPLB6+0cruYhgovwPM2hqY45yOYAZutkKm6wCVreyPlwqI6v/Zie0fxr50CO5x3aLOLS/nIqp4MxRWAESeVFJSnpk6OxIBuGzJmFa4jz4vmOoXM078LV4DcKMuw1unZG5lc0MuG0FkUOlNHakUeItCzcHlE9ym97MEUuvhf1jkgARVk85VH4grBZjJG7om5K/wknIEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==" src="img/splash.mp4"></video><div class="sp-hi"></div><div class="sp-bot"><div class="sp-hint"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span>Смахните вверх</span></div><i class="sp-bar"></i></div></div><script>try{if(sessionStorage.getItem('seen')=='1'){const s=document.getElementById('spl'),v=s.querySelector('video');v.removeAttribute('src');v.load();s.remove()}}catch(e){}</script><div id="view"></div><div id="tabs"></div><div id="layer"></div><div id="offqr"></div></div>
 <script>
 const PREVIEW=/[?&]preview=1/.test(location.search)&&window.parent!==window;   // режим предпросмотра внутри админки: ничего не сохраняем и не опрашиваем сервер
 if(PREVIEW){try{Storage.prototype.setItem=function(){}}catch(e){}}
@@ -47,7 +56,7 @@ const noPhoto=()=>'<span class="nophoto"><svg viewBox="0 0 48 48"><path d="M13 1
 const noPrice=i=>!(minPrice(i)>0);
 const priceText=i=>noPrice(i)?'цена уточняется':(i.vs.length>1&&i.vs.some(v=>v.p!=i.vs[0].p)?'от ':'')+rub(minPrice(i));
 const BRAND='<img class="lg" src="img/logo.svg" alt="Loco">';
-const ic={plus:'<path d="M12 5v14M5 12h14"/>',
+const ic={go:'<path d="M7 17L17 7M9 7h8v8"/>',plus:'<path d="M12 5v14M5 12h14"/>',
   home:'<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   grid:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   cart:'<path d="M3 4h3l2.4 11h9.2L20 8H7"/><circle cx="10" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>',
@@ -124,11 +133,10 @@ function paintTabs(){
 const LGL='<div class="lgl"><a href="privacy/" target="_blank" rel="noopener">Политика обработки персональных данных</a><a href="consent/" target="_blank" rel="noopener">Согласие на обработку данных</a><a href="terms/" target="_blank" rel="noopener">Условия бонусной карты</a><a href="seller/" target="_blank" rel="noopener">О продавце</a></div>';
 function draw(animate=true){
   const r=R.route,v=$('#view');
-  const bootEl=document.getElementById('boot');if(bootEl)requestAnimationFrame(()=>requestAnimationFrame(()=>bootEl.remove()));   // статичная заставка из HTML уступает место настоящей
-  if(r=='splash'&&$('#spl')){R.keep=null;$('#spl .sp-hi').innerHTML=spHi();return}   // заставка уже идёт: видео не перезапускаем, обновляем только имя
+  if(r!='splash'){const sp=$('#spl');if(sp)sp.remove()}
+  if(r=='splash'&&v.querySelector('.sp-under')){R.keep=null;spName();return}   // под заставкой уже нарисована главная: обновляем только имя
   const fn={splash,home,menu,item,cart,fav,order,bonus,reg:regScr}[r]||home;
   let html=fn();if(typeof html!='string')return;
-  if(r=='splash'){const h0=home();if(typeof h0=='string')html=h0.replace('<div class="scr"','<div class="scr sp-under" inert aria-hidden="true"')+html}   // главная уже нарисована под заставкой: при свайпе виден не белый экран, а меню
   const oldImgs=animate?[]:[...v.querySelectorAll('img')];
   v.innerHTML=html;
   if(oldImgs.length)v.querySelectorAll('img').forEach(n=>{   // картинки не перерисовываем: они не мигают при выборе добавок и изменении корзины
@@ -140,7 +148,7 @@ function draw(animate=true){
   if(sc&&!animate)sc.style.animation='none';
   paintTabs();setPageBg();
   if(r=='splash')spPlay();
-  if(sc&&R.keep!=null){sc.scrollTop=R.keep;R.keep=null}
+  if(sc&&R.keep!=null){sc.scrollTop=R.keep;R.keep=null;setPageBg()}
   const bt=v.querySelector('.bn-t');if(bt&&bnI)bt.scrollLeft=bnI*bt.clientWidth;
   if(r!='splash')bdMaybe();
   stripArm();
@@ -151,28 +159,29 @@ function keepDraw(){if(document.getElementById('swUnder'))return;   /* идёт 
 const SP_VIDEO='img/splash.mp4',SP_STILL='img/splash.webp';
 const spNm=()=>{const n=S.user&&S.user.name?String(S.user.name).trim().split(/\s+/)[0]:'';return n?n[0].toUpperCase()+n.slice(1):''};
 const spHi=()=>'<span>Привет!</span>'+(spNm()?`<b>${esc(spNm())}</b>`:'');
-function splash(){
-  return `<div class="splash" id="spl" role="button" tabindex="0" aria-label="Открыть меню" onpointerdown="spDown(event)" onpointermove="spMove(event)" onpointerup="spUp(event)" onpointercancel="spUp(event)" onkeydown="if(['Enter',' ','ArrowUp'].includes(event.key)){event.preventDefault();spGo()}" onwheel="if(event.deltaY>15)spGo()"><img class="sp-media sp-still" src="${SP_STILL}" alt="Loco"><video class="sp-media" muted playsinline preload="auto" aria-hidden="true"></video>
-  <div class="sp-hi">${spHi()}</div>
-  <div class="sp-bot"><div class="sp-hint"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><span>Смахните вверх</span></div><i class="sp-bar"></i></div></div>`;
+function splash(){   // сама заставка лежит в разметке (#spl), здесь под ней рисуется главная: при свайпе виден не пустой экран, а меню
+  const h=home();return typeof h=='string'?h.replace('<div class="scr home"','<div class="scr home sp-under" inert aria-hidden="true"'):h;
 }
-let spUrl='';
+const spName=()=>{const e=$('#spl .sp-hi');if(e)e.innerHTML=spHi()};
 function spPlay(){
-  const e=$('#spl');if(!e)return;const v=e.querySelector('video');
-  clearTimeout(spT);
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return spDone(e,true);
-  const fail=()=>spDone(e,true);   // нет сети или телефон запретил автозапуск (режим энергосбережения): сразу статичный кадр
+  const e=$('#spl');if(!e)return;spName();if(e.dataset.on)return;e.dataset.on=1;
+  const v=e.querySelector('video'),fail=()=>spDone(e,true);   // нет сети или телефон запретил автозапуск (режим энергосбережения): сразу статичный кадр
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return fail();
   v.muted=true;v.onended=()=>spDone(e);v.onerror=fail;
-  v.ontimeupdate=()=>{if(v.currentTime>2.2)e.classList.add('hi')};
-  setTimeout(()=>{if(!v.currentTime)fail()},2500);
-  setTimeout(()=>spDone(e,!v.ended),7000);
-  // видео берём целиком и играем из памяти: так оно идёт на iPhone с любого сервера и из кэша без интернета
-  (spUrl?Promise.resolve(spUrl):fetch(SP_VIDEO).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>spUrl=URL.createObjectURL(new Blob([b],{type:'video/mp4'}))))
-    .then(u=>{if(!e.isConnected||e.classList.contains('done'))return;v.src=u;return v.play()}).catch(fail);
+  if(v.ended)return spDone(e);
+  if(v.error)return fail();
+  v.play().catch(fail);
+  let last=-1,idle=0;
+  const t=setInterval(()=>{
+    if(!e.isConnected||e.classList.contains('done'))return clearInterval(t);
+    if(v.currentTime>2.2)e.classList.add('hi');
+    if(v.currentTime===last){idle+=250;if(idle>=(last>0?2000:5000))fail()}else{idle=0;last=v.currentTime}   // видео зависло: не держим гостя
+  },250);
 }
 function spDone(e,still){
   if(!e.isConnected||e.classList.contains('done'))return;
-  e.classList.add('done','hi');if(still){e.classList.add('still');e.querySelector('video').pause()}
+  e.classList.add('done','hi');
+  if(still){const i=e.querySelector('.sp-still');i.src=i.dataset.src;e.classList.add('still');e.querySelector('video').pause()}
   if(!spDrag)spArm();
 }
 function spArm(){   // после анимации кадр держится 2 секунды, затем меню открывается само
@@ -181,12 +190,12 @@ function spArm(){   // после анимации кадр держится 2 �
 }
 let spT=0,spDrag=null;
 function spGo(){
-  const e=$('#spl');if(!e||e.dataset.go)return;e.dataset.go=1;clearTimeout(spT);
+  const e=$('#spl');if(!e||!e.classList.contains('done')||e.dataset.go)return;e.dataset.go=1;clearTimeout(spT);
   spLive();e.style.transform='';e.classList.add('out');
   setTimeout(()=>{if(R.route=='splash')enter('home')},330);
 }
-function spDown(ev){spDrag={y:ev.clientY,t:Date.now(),d:0};clearTimeout(spT);try{ev.currentTarget.setPointerCapture(ev.pointerId)}catch(e){}const b=$('.sp-bar');if(b)b.classList.add('stop')}
-function spLive(){const v=$('#view');if(v)v.classList.add('sp-live')}
+function spDown(ev){if(!ev.currentTarget.classList.contains('done'))return;spDrag={y:ev.clientY,t:Date.now(),d:0};clearTimeout(spT);try{ev.currentTarget.setPointerCapture(ev.pointerId)}catch(e){}const b=$('.sp-bar');if(b)b.classList.add('stop')}
+function spLive(){const v=$('#view'),e=$('#spl');if(v)v.classList.add('sp-live');if(e)e.classList.add('live')}
 function spMove(ev){
   if(!spDrag)return;spDrag.d=ev.clientY-spDrag.y;if(spDrag.d<-6)spLive();
   const e=$('#spl');if(!e)return;e.style.transition='none';e.style.transform=`translateY(${Math.min(0,spDrag.d)}px)`;
@@ -194,7 +203,7 @@ function spMove(ev){
 function spUp(){
   if(!spDrag)return;const d=spDrag;spDrag=null;const e=$('#spl');if(!e)return;e.style.transition='';
   if(d.d<-70||(d.d<-25&&Date.now()-d.t<260)||Math.abs(d.d)<8)return spGo();   // свайп вверх или обычное касание
-  e.style.transform='';$('#view').classList.remove('sp-live');
+  e.style.transform='';e.classList.remove('live');$('#view').classList.remove('sp-live');
   const b=$('.sp-bar');if(b){b.classList.remove('stop');b.style.animation='none';void b.offsetWidth;b.style.animation=''}
   spArm();
 }
@@ -222,7 +231,7 @@ function slideHtml(b,i){
   if(b.img)return `<div class="bn-s"><button class="ban bimg" onclick="banGo(${i})" aria-label="${esc(b.t||'Баннер')}"><img src="${esc(b.img)}" alt="${esc(b.t||'')}" decoding="async" draggable="false"></button></div>`;
   const it=bi||S.items[0],h=HERO[it.img];
   const art=h?`<div class="cut ${h[1]}"><img src="${h[0]}" alt="${esc(it.n)}" draggable="false"></div>`:`<div class="art ph">${pic(it)}</div>`;
-  return `<div class="bn-s"><div class="ban" onclick="banGo(${i})">${art}<div class="tx">${b.k?`<small>${esc(b.k)}</small>`:''}<h3>${esc(b.t)}</h3><p>${esc(b.s)}</p><button class="go" onclick="event.stopPropagation();banGo(${i})">Попробовать ↗</button></div></div></div>`;
+  return `<div class="bn-s"><div class="ban" onclick="banGo(${i})">${art}<div class="tx">${b.k?`<small>${esc(b.k)}</small>`:''}<h3>${esc(b.t)}</h3><p>${esc(b.s)}</p><button class="go" onclick="event.stopPropagation();banGo(${i})">Попробовать ${svgi('go')}</button></div></div></div>`;
 }
 function bannerHtml(){
   const L=bannerList(),j=(S.banner&&S.banner.bc)||'join';if(!L.length)return '';
@@ -948,14 +957,23 @@ function tick(){
   if(ch){saveAll();const a=document.activeElement;if(['order','home','cart'].includes(R.route)&&!(a&&['INPUT','TEXTAREA'].includes(a.tagName)))keepDraw()}
 }
 /* фон страницы под цвет низа текущего экрана: если iOS оставит под приложением полоску, она сольётся с экраном */
-const PAGE_BG={splash:'#fdf7e8',light:'#fdf7e8'};
-function setPageBg(){const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=R.route=='home'?'#59001a':'#fdf7e8';   // на главной верх экрана бордовый
-  const b=PAGE_BG[R.route=='splash'?'splash':'light'];document.documentElement.style.background=b;document.body.style.background=b}
+const PAGE_BG={hero:'#4a0313',light:'#fdf7e8'};
+function setPageBg(){
+  const sc=document.querySelector('#view .scr.home:not(.sp-under)'),sh=sc&&sc.querySelector('.hsheet');
+  const b=PAGE_BG[sc&&(!sh||sc.scrollTop<sh.offsetTop-30)?'hero':'light'];
+  [document.documentElement,document.body,$('#shell')].forEach(e=>{if(e.style.backgroundColor!==b)e.style.backgroundColor=b});
+  const tc=document.querySelector('meta[name=theme-color]');if(tc&&tc.content!==b)tc.content=b;
+  // iOS перечитывает цвет под часами, только когда у верхней кромки появляется новый элемент: полоску пересоздаём при смене цвета
+  let t=$('#topc');
+  if(!t||t.dataset.c!==b){if(t)t.remove();t=document.createElement('div');t.id='topc';t.dataset.c=b;t.style.backgroundColor=b;document.body.appendChild(t)}
+}
+document.addEventListener('scroll',e=>{const c=e.target.classList;if(c&&c.contains('home'))setPageBg()},true);
 /* в режиме приложения iOS иногда отдаёт окну высоту меньше экрана: растягиваем оболочку на недостающее */
+const safeTop=()=>{const p=document.createElement('i');p.style.cssText='position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top)';document.body.appendChild(p);const h=parseFloat(getComputedStyle(p).paddingTop)||0;p.remove();return h};
 function fitGap(){
   const sa=navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
   let gap=0;
-  if(sa&&innerHeight>innerWidth){const H=Math.max(screen.width,screen.height);gap=Math.max(0,Math.min(70,Math.round(H-innerHeight)))}
+  if(sa&&innerHeight>innerWidth&&safeTop()>0){const H=Math.max(screen.width,screen.height);gap=Math.max(0,Math.min(70,Math.round(H-innerHeight)))}
   document.documentElement.style.setProperty('--gap',gap+'px');
 }
 /* iOS при запуске с экрана «Домой» иногда рисует окно короче экрана (белая полоса снизу) до первого перерасчёта: подталкиваем раскладку */
@@ -968,6 +986,14 @@ if(/[?&]diag=1/.test(location.search)){const d=document.createElement('pre');d.s
 document.addEventListener('touchmove',ev=>{if(ev.touches.length>1)ev.preventDefault()},{passive:false});
 let lastTap=0;document.addEventListener('touchend',ev=>{const n=Date.now();if(n-lastTap<350&&!['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName))ev.preventDefault();lastTap=n},{passive:false});
 document.addEventListener('wheel',ev=>{if(ev.ctrlKey)ev.preventDefault()},{passive:false});
+function holdPortrait(){
+  const d=document.documentElement,phone=matchMedia('(pointer:coarse)').matches&&innerWidth>innerHeight&&innerHeight<=520;
+  if(!phone||/INPUT|TEXTAREA/.test((document.activeElement||{}).tagName)){if(!phone){delete d.dataset.rot}return}
+  const a=(screen.orientation&&typeof screen.orientation.angle=='number')?screen.orientation.angle:(window.orientation||90);
+  d.style.setProperty('--vw0',innerWidth+'px');d.style.setProperty('--vh0',innerHeight+'px');
+  d.dataset.rot=(a==270||a==-90)?'r':'l';
+}
+holdPortrait();addEventListener('resize',holdPortrait);addEventListener('orientationchange',()=>setTimeout(holdPortrait,200));
 fitGap();addEventListener('resize',fitGap);addEventListener('orientationchange',()=>setTimeout(fitGap,200));addEventListener('pageshow',fitGap);[300,1200].forEach(t=>setTimeout(fitGap,t));
 setInterval(tick,2000);
 srvProbe().then(a=>{if(a){loadNews();pushRelink()}});setInterval(()=>{if(srvAvail&&!document.hidden)loadNews()},15000);document.addEventListener('visibilitychange',()=>{if(srvAvail&&!document.hidden)loadNews()});

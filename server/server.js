@@ -1434,6 +1434,12 @@ const server = http.createServer(async (req, res) => {
     // страницы, скрипты и стили всегда сверяются с сервером (быстро, по ETag), картинки и шрифты кешируются на неделю
     const cc = /\.(png|jpe?g|webp|mp4|woff2?|ttf|svg)$/.test(ext) ? 'public, max-age=604800' : 'no-cache';
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': cc, ...extra }); return res.end(); }
+    const rg = ext === '.mp4' && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');   // iPhone просит видео кусками
+    if (rg && (rg[1] || rg[2])) {
+      const from = rg[1] ? +rg[1] : Math.max(0, data.length - +rg[2]), to = rg[1] && rg[2] ? Math.min(+rg[2], data.length - 1) : data.length - 1;
+      if (from > to) { res.writeHead(416, { 'Content-Range': `bytes */${data.length}` }); return res.end(); }
+      res.writeHead(206, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Length': to - from + 1, 'Cache-Control': cc, ...extra }); return res.end(data.subarray(from, to + 1));
+    }
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', ETag: tag, 'Cache-Control': cc, ...extra }); res.end(data);
   });
 });
