@@ -1,6 +1,6 @@
 /* Service worker: push-уведомления и офлайн-оболочка гостевого приложения (чтобы без интернета открывалась карта с резервным QR).
    Сначала кэш, обновление в фоне (приложение открывается сразу). API, панели баристы и владельца не кэшируются. */
-const CK='loco-shell-v2';
+const CK='loco-shell-v3';
 const BASE=new URL(self.registration.scope).pathname;
 /* Сначала кэш, обновление в фоне: приложение открывается сразу, без ожидания сети. Если версия страницы изменилась, клиентам уходит 'lc-updated'. */
 self.addEventListener('fetch',e=>{
@@ -8,10 +8,10 @@ self.addEventListener('fetch',e=>{
   if(r.method!=='GET'||u.origin!==location.origin||/^(api|staff|admin|consent|privacy|seller|terms)(\/|$)/.test(u.pathname.slice(BASE.length))||u.pathname.includes('/api/'))return;   // документы всегда свежие, без кэша
   e.respondWith((async()=>{
     const c=await caches.open(CK);
-    const hit=(await c.match(r))||(r.mode==='navigate'?([BASE,BASE+'index.html'].includes(u.pathname)?await c.match(BASE,{ignoreSearch:true}):null):await c.match(r,{ignoreSearch:true}));
+    const hit=(await c.match(r))||(r.mode==='navigate'?([BASE,BASE+'index.html'].includes(u.pathname)?await c.match(BASE,{ignoreSearch:true}):null):null);
     const hc=hit&&hit.clone();   // копия до отдачи: тело отданного ответа читать уже нельзя
     const net=(async()=>{
-      const res=await Promise.race([fetch(r),new Promise((_,j)=>setTimeout(j,hit?20000:8000))]);
+      const res=await Promise.race([fetch(r.url,{cache:'no-cache',credentials:'same-origin'}),new Promise((_,j)=>setTimeout(j,hit?20000:8000))]);
       if(res&&res.ok&&res.type==='basic'){
         const txt=r.mode==='navigate'||['script','style','document'].includes(r.destination);
         const old=hit&&txt?await hc.text().catch(()=>null):null;
@@ -21,7 +21,7 @@ self.addEventListener('fetch',e=>{
       return res;
     })();
     if(hit){e.waitUntil(net.catch(()=>{}));return hit}
-    try{return await net}catch(x){return Response.error()}
+    try{return await net}catch(x){return (await c.match(r,{ignoreSearch:true}))||Response.error()}
   })());
 });
 self.addEventListener('install',()=>self.skipWaiting());

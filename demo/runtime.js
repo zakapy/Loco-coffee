@@ -234,12 +234,23 @@
     load('./server');
   }
 
+  /* Демо-база хранит меню, сохранённое из кабинета владельца, и оно перекрывает стартовое из js/core.js.
+     Когда стартовое меню меняется, увеличьте MENU_REV: сохранённое меню сбросится, карты гостей и заказы останутся. */
+  const MENU_REV = '2';
+  function freshMenu() {
+    if (query("SELECT v FROM settings WHERE k='demo:menu_rev'", [], true)[0]?.v === MENU_REV) return;
+    sdb.run("DELETE FROM settings WHERE k IN ('shop:groups','shop:cats','shop:items','shop:mods','shop:banner','shop:banners')");
+    sdb.run("UPDATE settings SET v=CAST(v AS INTEGER)+1 WHERE k='shop_ver'");
+    query("INSERT INTO settings(k,v) VALUES('demo:menu_rev',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", [MENU_REV]);
+  }
+
   let ready = null;
   /* первый запуск: модули сервера создают таблицы и демо-сотрудников, всё под общей блокировкой */
   const start = () => locked(async () => {
     const saved = await idbGet('db');
     loadedVer = (await idbGet('ver')) || 0;
     await loadServer(saved);
+    freshMenu();
     await save();
   });
   /* один запрос к серверу: взять свежую базу, выполнить, сохранить изменения */

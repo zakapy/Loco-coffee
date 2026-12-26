@@ -1,5 +1,5 @@
 /* Общее ядро: данные кофейни, пароли, TOTP, QR. Подключается в гостевом приложении и в обеих панелях. */
-const SHOP_KEY='loco_shop_v4',GUEST_KEY='loco_guest_v2';
+const SHOP_KEY='loco_shop_v5',GUEST_KEY='loco_guest_v2';
 const PLACE_DEF={limit:false,from:8,to:22,geo:false,lat:0,lon:0,radius:150,addr:''};
 /* номер заказа, который видят и гость, и бариста: номер за день с сервера (у заказов без него — уникальный номер сервера, у локальных — свой) */
 const ono=o=>o.num||o.sid||o.id;
@@ -158,7 +158,7 @@ const migrateShop=s=>s;
 /* Если в локальной копии нет какого-то общего поля (её записала старая версия страницы), берём его из последнего снимка сервера, а не из демо-набора:
    иначе демо-значение (например, один баннер) выглядело бы как правка владельца и перезаписало бы настоящие данные на сервере */
 function srvFill(s,d){
-  let sn=null;try{sn=JSON.parse(localStorage.getItem('lc_shop_snap2'))}catch(e){}
+  let sn=null;try{sn=JSON.parse(localStorage.getItem('lc_shop_snap3'))}catch(e){}
   if(!sn)return d;const o={...d};
   ['groups','cats','items','mods','bonus','banner','banners','kitchen','place'].forEach(f=>{if(s[f]===undefined&&sn[f]!==undefined){try{o[f]=JSON.parse(sn[f])}catch(e){}}});
   return o;
@@ -258,7 +258,7 @@ function pausePush(on,reason,note){
 }
 
 /* ---------- общие данные кофейни (меню, цены, стоп-лист, бонусные условия, баннер) живут на сервере ---------- */
-const SH_FIELDS=['groups','cats','items','mods','bonus','banner','banners','kitchen','place'],SH_VER='lc_shop_ver2',SH_SNAP='lc_shop_snap2';
+const SH_FIELDS=['groups','cats','items','mods','bonus','banner','banners','kitchen','place'],SH_VER='lc_shop_ver3',SH_SNAP='lc_shop_snap3';
 let shBusy=0,shTimer=0,shPulling=false;
 const shSnap=()=>{try{return JSON.parse(localStorage.getItem(SH_SNAP))||{}}catch(e){return {}}};
 const shOwner=()=>location.pathname.includes('/admin')&&!!pzTok();
