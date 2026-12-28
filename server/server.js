@@ -25,19 +25,19 @@ const CALLBACK_URL = process.env.SMSAERO_CALLBACK_URL || (process.env.PUBLIC_URL
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '*').split(',').map(s => s.trim()).filter(Boolean);
 // бонусная программа (должна совпадать с настройками в приложении)
 const LEVELS_DEF = { names: ['Зерно', 'Обжарка', 'Купаж', 'Резерв'], thresholds: [0, 5000, 12000, 25000], rates: [3, 5, 7, 9] };
-const STEPS_DEF = [5, 10, 15];   // скидки за бонусы, % от чека
+const MAXPCT_DEF = 30;   // какую часть чека можно оплатить бонусами, %
 /* условия бонусной программы задаёт владелец в админке (shop:bonus); если не заданы — значения по умолчанию */
 const bonusCfg = () => { try { const r = db.prepare("SELECT v FROM settings WHERE k='shop:bonus'").get(); return r ? JSON.parse(r.v) : {}; } catch (e) { return {}; } };
 const arr3 = (a, d) => Array.isArray(a) && a.length === 3 && a.every(x => Number.isFinite(+x)) ? a.map(Number) : d;
 const arr4 = (a, d) => Array.isArray(a) && a.length === 4 && a.every(x => Number.isFinite(+x)) ? a.map(Number) : d;
-const stepsOk = a => Array.isArray(a) && a.length >= 1 && a.length <= 3 && a.every((x, i) => Number.isInteger(x) && x >= 1 && x <= 100 && (!i || x > a[i - 1]));
+const pctOk = x => Number.isInteger(x) && x >= 1 && x <= 100;
 const LEVELS = {
   get names() { const a = bonusCfg().names; return Array.isArray(a) && a.length === 4 ? a.map(String) : LEVELS_DEF.names; },
   get thresholds() { return arr4(bonusCfg().thresholds, LEVELS_DEF.thresholds); },
   get rates() { return arr4(bonusCfg().rates, LEVELS_DEF.rates); },
 };
-const discountSteps = () => { const a = bonusCfg().steps; return stepsOk(a) ? a : STEPS_DEF; };
-const discountCost = (sum, pct) => Math.floor(sum * pct / 100);   // округление вниз до рубля
+const maxPct = () => { const v = bonusCfg().maxPct; return pctOk(v) ? v : MAXPCT_DEF; };
+const bonusLimit = sum => Math.floor(sum * maxPct() / 100);   // округление вниз до рубля
 const QR_TTL = 30 * 60e3, QR_RESERVE_TTL = 7 * 24 * 3600e3, QR_RESERVE_N = 10, TICKET_TTL = 5 * 60e3, STAFF_TTL = 30 * 24 * 3600e3;
 const MAX_AMOUNT = +process.env.MAX_ACCRUAL_AMOUNT || 20000;     // жёсткий потолок суммы заказа
 const BIG_AMOUNT = +process.env.BIG_ACCRUAL_AMOUNT || 3000;      // от этой суммы нужен повторный ввод
@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS sms_fail(id INTEGER PRIMARY KEY AUTOINCREMENT, phone 
 CREATE INDEX IF NOT EXISTS sms_fail_phone ON sms_fail(phone, t); CREATE INDEX IF NOT EXISTS sms_fail_ip ON sms_fail(ip, t);`);
 /* ---------- согласия: тексты версий, журнал, отзыв ---------- */
 const legalReqs = () => { try { return legal.clean(JSON.parse(getSetting('legal', '{}'))); } catch (e) { return legal.clean({}); } };
-const bonusFacts = () => ({ names: LEVELS.names, thresholds: LEVELS.thresholds, rates: LEVELS.rates, steps: discountSteps(), welcome: welcomeBonus(), birthday: birthdayBonus() });
+const bonusFacts = () => ({ names: LEVELS.names, thresholds: LEVELS.thresholds, rates: LEVELS.rates, maxPct: maxPct(), welcome: welcomeBonus(), birthday: birthdayBonus() });
 function legalDocs() {   // актуальные тексты; каждую версию один раз сохраняем неизменяемо
   const r = legalReqs(), out = { consent: legal.render('consent', r), policy: legal.render('policy', r), terms: legal.render('terms', r, bonusFacts()), complete: legal.complete(r) };
   for (const d of [out.consent, out.policy, out.terms]) db.prepare('INSERT OR IGNORE INTO consent_texts(version,kind,body,created_at) VALUES(?,?,?,?)').run(d.version, d.kind, d.text, now());
@@ -933,9 +933,7 @@ async function createOrder(req, body, ip) {
   const tbl = String(body.table || '');
   if (!/^(take|hall|[1-9]\d?)$/.test(tbl)) throw new HttpError(400, 'Выберите стол');
   if (spent && !u) throw new HttpError(401, 'Для оплаты бонусами нужна карта', { code: 'auth' });
-  const disc = spent ? Math.round(+body.disc) || 0 : 0;   // бонусы списываются только фиксированной скидкой от чека
-  if (spent && !disc) throw new HttpError(409, 'Чтобы списать бонусы, обновите приложение: теперь они списываются скидкой от чека', { code: 'update' });
-  if (spent && (!discountSteps().includes(disc) || spent !== discountCost(sum, disc))) throw new HttpError(400, 'Условия скидки изменились, обновите корзину', { code: 'menu' });
+  if (spent > bonusLimit(sum)) throw new HttpError(400, `Бонусами можно оплатить не больше ${maxPct()}% заказа, обновите корзину`, { code: 'menu' });   // сколько списать, выбирает гость
   const okey = crypto.randomBytes(12).toString('hex');
   let giftUsed = 0;
   db.exec('BEGIN');
@@ -947,10 +945,10 @@ async function createOrder(req, body, ip) {
       db.prepare('UPDATE users SET bonus=bonus-?, bd_gift=MAX(0,bd_gift-?) WHERE id=?').run(spent, spent, u.id);
     }
     const day0 = Math.floor((t + MSK) / 86400e3) * 86400e3 - MSK, num = db.prepare('SELECT COALESCE(MAX(num),0)+1 n FROM orders WHERE created_at>=?').get(day0).n;   // номер заказа за сегодня (МСК)
-    const r = db.prepare('INSERT INTO orders(okey,user_id,tbl,lines,sum,spent,paid,pay,st,note,name,phone,created_at,updated_at,pay_state,spent_gift,num,disc) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?)')
-      .run(okey, u ? u.id : null, tbl, JSON.stringify(lines), sum, spent, paid, online ? 'online' : 'cash', String(body.note || '').slice(0, 200), u ? u.name : '', u ? '+' + u.phone : '', t, t, online ? 'pending' : '', giftUsed, num, disc);
+    const r = db.prepare('INSERT INTO orders(okey,user_id,tbl,lines,sum,spent,paid,pay,st,note,name,phone,created_at,updated_at,pay_state,spent_gift,num) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)')
+      .run(okey, u ? u.id : null, tbl, JSON.stringify(lines), sum, spent, paid, online ? 'online' : 'cash', String(body.note || '').slice(0, 200), u ? u.name : '', u ? '+' + u.phone : '', t, t, online ? 'pending' : '', giftUsed, num);
     const id = Number(r.lastInsertRowid);
-    if (u && spent) db.prepare('INSERT INTO bonus_history(user_id,delta,text,created_at) VALUES(?,?,?,?)').run(u.id, -spent, `Скидка ${disc}% за бонусы, заказ №${num}`, t);
+    if (u && spent) db.prepare('INSERT INTO bonus_history(user_id,delta,text,created_at) VALUES(?,?,?,?)').run(u.id, -spent, `Списано бонусами, заказ №${num}`, t);
     db.exec('COMMIT');
     console.log(`[order] #${id} (№${num}) table=${tbl} paid=${paid} user=${u ? u.id : '-'}`);
     if (online) {   // баристе заказ покажется только после подтверждения оплаты
@@ -1078,8 +1076,7 @@ function shopGet(req) {
   if (v && v === ver) return { ok: true, same: true, ver, now: now() };
   const out = { ok: true, ver, empty: ver === 0, now: now() };
   for (const f of SHOP_PUB) { const raw = getSetting('shop:' + f, null); if (raw !== null) out[f] = JSON.parse(raw); }
-  // старые сборки приложения показывают «до N% суммы заказа»: отдаём им наибольшую скидку
-  if (out.bonus && stepsOk(out.bonus.steps)) out.bonus = { ...out.bonus, maxPay: out.bonus.steps[out.bonus.steps.length - 1] };
+  if (out.bonus) out.bonus = { ...out.bonus, maxPct: maxPct() };
   // дополнения и топпинги «на стопе» гостям (в том числе в старых версиях приложения) не отдаются; персонал видит всё
   if (out.mods && Array.isArray(out.mods.extras) && !isStaffReq(req)) out.mods = { ...out.mods, extras: out.mods.extras.filter(e => !(e && e.off)) };
   return out;
@@ -1089,7 +1086,7 @@ const SHOP_CHECK = {
   groups: v => Array.isArray(v) && v.length < 50, cats: v => Array.isArray(v) && v.length < 100, items: v => Array.isArray(v) && v.length < 1000,
   mods: isObj, banner: isObj, kitchen: isObj, place: isObj, banners: v => Array.isArray(v) && v.length <= 20 && v.every(isObj),
   bonus: v => isObj(v) && arr4(v.rates, null) && v.rates.every(x => x >= 0 && x <= 100) && arr4(v.thresholds, null) && v.thresholds.every((x, i, a) => x >= 0 && (!i || x >= a[i - 1])) && Array.isArray(v.names) && v.names.length === 4 && v.names.every(n => typeof n === 'string' && n.trim() && n.length <= 20)
-    && stepsOk(v.steps) && numOr(v.welcome, 0) >= 0 && numOr(v.welcome, 0) <= 100000 && numOr(v.birthday, 0) >= 0 && numOr(v.birthday, 0) <= 100000,
+    && (v.maxPct === undefined || pctOk(v.maxPct)) && numOr(v.welcome, 0) >= 0 && numOr(v.welcome, 0) <= 100000 && numOr(v.birthday, 0) >= 0 && numOr(v.birthday, 0) <= 100000,
 };
 function shopSave(req, body) {
   const st = authStaff(req), owner = st.role === 'Владелец', f = isObj(body.fields) ? body.fields : {}, perms = permsOf(st);
@@ -1446,12 +1443,12 @@ const server = http.createServer(async (req, res) => {
 
 process.on('unhandledRejection', e => console.error('[unhandledRejection]', e));
 process.on('uncaughtException', e => console.error('[uncaughtException]', e));
-/* разовый переход на 4 уровня и скидки шагами: прежние названия, пороги и ставки владельца сохраняются, добавляется четвёртый уровень */
+/* разовый переход на 4 уровня и лимит списания: прежние названия, пороги и ставки владельца сохраняются, добавляется четвёртый уровень */
 (function bonusSteps() {
   const c = bonusCfg();
   if (!Array.isArray(c.names) || c.names.length !== 3) return;
   const th = arr3(c.thresholds, [0, 3000, 8000]), rt = arr3(c.rates, [3, 5, 7]);
-  const next = { names: [...c.names, 'Арабика'], thresholds: [...th, Math.max(25000, th[2] * 2)], rates: [...rt, Math.max(9, rt[2])], steps: STEPS_DEF, welcome: numOr(c.welcome, WELCOME_BONUS), birthday: numOr(c.birthday, 100) };
+  const next = { names: [...c.names, 'Арабика'], thresholds: [...th, Math.max(25000, th[2] * 2)], rates: [...rt, Math.max(9, rt[2])], maxPct: MAXPCT_DEF, welcome: numOr(c.welcome, WELCOME_BONUS), birthday: numOr(c.birthday, 100) };
   putSetting('shop:bonus', JSON.stringify(next));
   putSetting('shop_ver', String(shopVer() + 1));
 })();

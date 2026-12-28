@@ -17,7 +17,7 @@
 <script src="../js/config.js?v=3"></script>
 <script src="../demo/runtime.js?v=7"></script>
 <script src="../lib/jsQR.js"></script>
-<script src="../js/core.js?v=4"></script>
+<script src="../js/core.js?v=5"></script>
 <script>
 const SESSION='lc_staff_session',SRV='lc_staff_srv',IDLE=3650*24*3600e3;
 let S=loadShop(),me=null,cat='',selTable=null,tabNow='orders',stopQ='',stopCat='all',openOrd=null,showDone=false,loginErr='',busy=false,lastCount=-1;
@@ -341,7 +341,7 @@ function doneCard(o){
 }
 /* что и как должен оплатить гость: сумма крупно, для кассы — предупреждение не отдавать заказ без оплаты */
 function payBox(o){
-  const amt=rub(o.paid!=null?o.paid:o.sum),sp=o.spent?`<div class="pb-s">${o.disc?`Скидка ${o.disc}% (бонусы): ${rub(o.sum)} − ${rub(o.spent)}`:`Ещё ${o.spent} бонусов списано с карты гостя`}</div>`:'';
+  const amt=rub(o.paid!=null?o.paid:o.sum),sp=o.spent?`<div class="pb-s">${o.disc?`Скидка ${o.disc}% (бонусы): ${rub(o.sum)} − ${rub(o.spent)}`:`Бонусами: ${rub(o.sum)} − ${rub(o.spent)}`}</div>`:'';
   return o.pay=='cash'
     ?`<div class="payb cash"><div class="pb-t">Гость платит на кассе</div><div class="pb-a">${amt}</div>${sp}<div class="pb-w">⚠ Сначала примите оплату, потом отдавайте заказ</div></div>`
     :`<div class="payb on"><div class="pb-t">Оплачено онлайн</div><div class="pb-a">${amt}</div>${sp}<div class="pb-w">Брать деньги не нужно</div></div>`;

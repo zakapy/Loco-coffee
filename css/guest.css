@@ -360,3 +360,13 @@ html[data-rot=l]{--sat:env(safe-area-inset-left,0px);--sab:0px}
 html[data-rot=r]{--sat:env(safe-area-inset-right,0px);--sab:0px}
 
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ползунок «сколько бонусов списать» */
+.bsl{padding-top:14px;padding-bottom:14px}
+.bsl .hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.bsl .hd b{font:600 24px var(--head,var(--sans));color:var(--wine)}
+.bsl input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px;margin:2px 0;background:none;touch-action:none;display:block}
+.bsl input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--wine) var(--p,0%),#6601191a var(--p,0%))}
+.bsl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-11px;border-radius:50%;background:var(--paper);border:7px solid var(--wine);box-shadow:0 2px 8px #66011933}
+.bsl .ends{display:flex;justify-content:space-between;margin-bottom:10px}
+.bsl .ends button{font:600 13px var(--sans);color:var(--wine);padding:4px 2px;background:none;border:0}

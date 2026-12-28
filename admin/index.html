@@ -16,7 +16,7 @@
 <script src="../js/config.js?v=3"></script>
 <script src="../demo/runtime.js?v=7"></script>
 <script src="../lib/qrcode.js"></script>
-<script src="../js/core.js?v=4"></script>
+<script src="../js/core.js?v=5"></script>
 <script>
 const SESSION='lc_admin_session',IDLE=30*24*3600e3,ISSUER='Loco';
 let S=loadShop(),authed=false,tabNow='home',period='all',flow={step:'login',err:'',busy:false,setup:null,pending:null,tries:0,codes:null,resetAsk:false};
@@ -899,8 +899,8 @@ function setTab(){
   <div class="card w"><h3 style="margin-bottom:6px">Бонусная система</h3>
   ${bo.names.map((n,i)=>`<div class="row"><span>Уровень ${i+1}: название</span><input class="pi" type="text" maxlength="20" value="${esc(n)}" style="width:150px" onchange="setBonusName(${i},this.value)"></div>
   <div class="row"><span>«${esc(n)}»: начисление, %</span><input class="pi" type="number" min="0" max="30" value="${bo.rates[i]}" onchange="setBonus('rates',${i},this.value)"></div>${i?`<div class="row"><span>«${esc(n)}»: порог, ₽ потрачено</span><input class="pi" type="number" min="0" value="${bo.thresholds[i]}" onchange="setBonus('thresholds',${i},this.value)"></div>`:''}`).join('')}
-  ${[0,1,2].map(i=>`<div class="row"><span>Скидка за бонусы, вариант ${i+1}, % от чека</span><input class="pi" type="number" min="0" max="100" value="${(bo.steps||[5,10,15])[i]||''}" onchange="setStep(${i},this.value)"></div>`).join('')}
-  <p class="mu">Гость выбирает один вариант при заказе, если хватает бонусов. Списывается ровно стоимость скидки, округлённая вниз до рубля. За заказ со списанием новые бонусы не начисляются. Всё, что вы здесь меняете, само меняется в приложении, частых вопросах и условиях карты. Чтобы убрать вариант, поставьте 0. В кассе заведите скидки с такими же процентами.</p>
+  <div class="row"><span>Бонусами можно оплатить, % от чека</span><input class="pi" type="number" min="1" max="100" value="${bo.maxPct||30}" onchange="setMaxPct(this.value)"></div>
+  <p class="mu">Гость сам выбирает ползунком, сколько бонусов списать, в пределах этой доли. За заказ со списанием бонусы не начисляются.</p>
   <div class="row"><span>Приветственный бонус</span><input class="pi" type="number" min="0" value="${bo.welcome}" onchange="setBonus('welcome',0,this.value)"></div>
   <div class="row"><span>Подарок на день рождения, бонусов</span><input class="pi" type="number" min="0" value="${bo.birthday==null?100:bo.birthday}" onchange="setBonus('birthday',0,this.value)"></div>
   <p class="mu">Начисляется один раз в год в день рождения гостя, когда он откроет приложение. Если гость 30 дней ничего не покупает, его уровень сбрасывается до первого, бонусы при этом не сгорают.</p></div>`;
@@ -910,12 +910,10 @@ function setKitchen(k,v){mut(x=>{x.kitchen=x.kitchen||{limit:true,from:9,to:17};
 function setAltMilks(v){const a=v.split(',').map(s=>s.trim()).filter(Boolean);if(!a.length)return toast('Нужен хотя бы один вид');mut(x=>{x.mods.altMilks=a;logAct(x,'Владелец','Изменены виды альтернативного молока')});toast('Сохранено');touch()}
 function setMod(t,i,v){v=Math.max(0,Math.round(+v)||0);const nm0=t=='syrup'?'сиропа':'«'+S.mods.extras[i].n+'»',old0=t=='syrup'?S.mods.syrupP:S.mods.extras[i].p;if(v===old0)return panel();mut(x=>{const m=x.mods;if(t=='syrup')m.syrupP=v;else m.extras[i].p=v;logAct(x,'Владелец','Изменена цена добавки')});toast('Сохранено');touch()}
 function setBonusName(i,v){v=String(v).trim().slice(0,20);if(!v)return panel();if(!confirm('Изменить условия бонусной программы?'))return panel();mut(x=>{x.bonus.names[i]=v;logAct(x,'Владелец','Изменено название уровня бонусной программы: '+v)});toast('Сохранено');touch();panel()}
-function setStep(i,v){
-  const a=[...(S.bonus.steps||[5,10,15])];a[i]=Math.max(0,Math.min(100,Math.round(+v)||0));
-  const st=[...new Set(a.filter(Boolean))].sort((x,y)=>x-y);
-  if(!st.length){toast('Нужен хотя бы один вариант скидки');return panel()}
-  if(!confirm('Изменить скидки за бонусы: '+st.join(', ')+'%?'))return panel();
-  mut(x=>{x.bonus.steps=st;delete x.bonus.maxPay;logAct(x,'Владелец','Изменены скидки за бонусы: '+st.join(', ')+'%')});toast('Сохранено');touch();panel()
+function setMaxPct(v){
+  const p=Math.max(1,Math.min(100,Math.round(+v)||0));
+  if(!confirm('Разрешить оплачивать бонусами до '+p+'% заказа?'))return panel();
+  mut(x=>{x.bonus.maxPct=p;delete x.bonus.steps;delete x.bonus.maxPay;logAct(x,'Владелец','Оплата бонусами: до '+p+'% заказа')});toast('Сохранено');touch();panel()
 }
 function setBonus(k,i,v){v=Math.max(0,Math.round(+v)||0);if(!confirm('Изменить условия бонусной программы?'))return panel();mut(x=>{if(Array.isArray(x.bonus[k]))x.bonus[k][i]=v;else x.bonus[k]=v;logAct(x,'Владелец',k=='birthday'?'Подарок на день рождения: '+v+' бонусов':'Изменены условия бонусов')});toast('Сохранено');touch();
 }

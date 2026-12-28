@@ -108,7 +108,7 @@ function seedShop(){
     },
     kitchen:{limit:true,from:9,to:21},
     place:{...PLACE_DEF},
-    bonus:{rates:[3,5,7,9],thresholds:[0,5000,12000,25000],names:['Зерно','Обжарка','Купаж','Резерв'],steps:[5,10,15],welcome:100,birthday:100},
+    bonus:{rates:[3,5,7,9],thresholds:[0,5000,12000,25000],names:['Зерно','Обжарка','Купаж','Резерв'],maxPct:30,welcome:100,birthday:100},
     banner:{bc:'mini',head:'Зимнее меню',sub:'Сезонные напитки для тёплого настроения'},
     banners:[
       {id:3,k:'Зимнее меню',t:'Капучино',s:'Согревает в снегопад',img:'img/photo/winter.webp',item:I.find(i=>i.n=='Капучино').id,link:{k:'item',id:I.find(i=>i.n=='Капучино').id},on:1},
