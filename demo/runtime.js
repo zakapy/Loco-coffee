@@ -9,6 +9,17 @@
   const BASE_PATH = new URL(BASE).pathname;
   const IDB_NAME = 'loco-demo:' + BASE_PATH;
   /* учётные записи только для демо: на настоящем сервере пароли задаются в .env */
+  /* Версия стартового меню (js/core.js): увеличивайте, когда оно меняется. */
+  const MENU_REV = '3';
+  /* У приложения есть своя копия меню в памяти телефона, и она тоже перекрывает стартовое: убираем из неё только меню и баннеры. */
+  try {
+    if (localStorage.getItem('lc_demo_menu_rev') !== MENU_REV) {
+      const shop = JSON.parse(localStorage.getItem('loco_shop_v5') || 'null');
+      if (shop) { ['groups', 'cats', 'items', 'mods', 'banner', 'banners'].forEach(f => delete shop[f]); localStorage.setItem('loco_shop_v5', JSON.stringify(shop)); }
+      localStorage.removeItem('lc_shop_snap3'); localStorage.removeItem('lc_shop_ver3');
+      localStorage.setItem('lc_demo_menu_rev', MENU_REV);
+    }
+  } catch (e) {}
   const DEMO = { owner: ['owner', 'loco-owner'], barista: ['barista', 'loco-barista'] };
 
   /* ---------- хэши (сервер вызывает их синхронно, поэтому WebCrypto не подходит) ---------- */
@@ -236,7 +247,6 @@
 
   /* Демо-база хранит меню, сохранённое из кабинета владельца, и оно перекрывает стартовое из js/core.js.
      Когда стартовое меню меняется, увеличьте MENU_REV: сохранённое меню сбросится, карты гостей и заказы останутся. */
-  const MENU_REV = '3';
   function freshMenu() {
     if (query("SELECT v FROM settings WHERE k='demo:menu_rev'", [], true)[0]?.v === MENU_REV) return;
     sdb.run("DELETE FROM settings WHERE k IN ('shop:groups','shop:cats','shop:items','shop:mods','shop:banner','shop:banners')");
