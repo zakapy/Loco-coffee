@@ -7,9 +7,9 @@
 <link rel="icon" type="image/png" href="../img/icon-192.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <title>Loco — управление</title>
-<link rel="stylesheet" href="../css/panel.css">
-<link rel="stylesheet" href="../fonts/fonts.css">
-<link rel="stylesheet" href="../css/loco.css">
+<link rel="stylesheet" href="../css/panel.css?v=2">
+<link rel="stylesheet" href="../fonts/v2/fonts.css">
+<link rel="stylesheet" href="../css/loco.css?v=2">
 </head>
 <body>
 <div id="root"></div>
@@ -258,7 +258,7 @@ function panel(){
   if(!TABS.some(t=>t[0]==tabNow))tabNow='home';
   const body={home:homeTab,menu:menuTab,design:designTab,clients:clientsTab,news:newsTab,staff:staffTab,consents:consentsTab,shift:shiftTab,set:setTab,log:logTab,sec:secTab}[tabNow]();
   root.innerHTML=`<div class="wrap"><div class="top"><div class="logo"><img class="lg" src="../img/logo.svg" alt="Loco"><small>управление · владелец</small></div><button class="btn o sm" onclick="logout()">Выйти</button></div>
-  ${S.pause?`<div class="note" style="background:#eeded3;color:#660119;margin:0 0 12px"><b>Приём заказов приостановлен</b> · ${esc(S.pause.by)}, с ${hm(S.pause.t)}. Причина: ${esc(S.pause.reason)}. <a href="#" onclick="tabNow='home';panel();return false" style="color:inherit">Подробнее</a></div>`:''}
+  ${S.pause?`<div class="note" style="background:#f6e7d4;color:#660119;margin:0 0 12px"><b>Приём заказов приостановлен</b> · ${esc(S.pause.by)}, с ${hm(S.pause.t)}. Причина: ${esc(S.pause.reason)}. <a href="#" onclick="tabNow='home';panel();return false" style="color:inherit">Подробнее</a></div>`:''}
   <div class="nav">${TABS.map(([k,l])=>`<button class="${tabNow==k?'on':''}" onclick="tabNow='${k}';touch();panel();scrollTo(0,0)">${k=='clients'&&phq.pending.length?l+' <span class="pill p1" style="padding:1px 8px">'+phq.pending.length+'</span>':l}</button>`).join('')}</div>${dfl.length?`<div id="pbar" style="top:8px"><div class="pbar"><span><b>Изменений в меню: ${dfl.length}</b><small>Пока не подтверждено, гости видят прежнее меню</small></span><button class="btn sm o" onclick="stgReset()">Отменить все</button><button class="btn sm" onclick="stgReview()">Проверить и опубликовать</button></div></div>`:''}${body}</div>`;
   const nv=root.querySelector('.wrap > .nav');
   if(nv){nv.scrollLeft=nx;const b=nv.querySelector('button.on');if(b){const l=b.offsetLeft,r=l+b.offsetWidth,w=nv.clientWidth;   // выбранный раздел всегда виден целиком
@@ -314,10 +314,10 @@ function pushBar(){
   if(pushSt=='on')return '';
   if(pushSt=='unsupported')return `<div class="note" style="margin:0 0 12px">Push-уведомления здесь недоступны. На iPhone добавьте админку на экран «Домой» и откройте её оттуда.</div>`;
   if(pushSt=='denied')return `<div class="note" style="margin:0 0 12px">Уведомления запрещены в настройках браузера. Разрешите их для этого сайта, чтобы узнавать об остановке приёма заказов.</div>`;
-  return `<div class="note" style="background:#eee9d9;margin:0 0 12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Включите уведомления</b><br>Сообщим, когда бариста остановит или возобновит приём заказов. Других уведомлений не будет</span><button class="btn sm" onclick="pushOn()">Включить</button></div>`;
+  return `<div class="note" style="background:#f6e7d4;margin:0 0 12px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Включите уведомления</b><br>Сообщим, когда бариста остановит или возобновит приём заказов. Других уведомлений не будет</span><button class="btn sm" onclick="pushOn()">Включить</button></div>`;
 }
 function homeTab(){
-  const tfWarn=SRV_MODE&&tf.st&&!tf.st.enabled?`<div class="note" style="background:#eeded3;color:#660119;margin:0 0 12px"><b>Двухфакторная защита выключена.</b> Включите её во вкладке «Безопасность».<br><button class="btn sm" style="margin-top:8px" onclick="tabNow='sec';panel()">Включить</button></div>`:'';
+  const tfWarn=SRV_MODE&&tf.st&&!tf.st.enabled?`<div class="note" style="background:#f6e7d4;color:#660119;margin:0 0 12px"><b>Двухфакторная защита выключена.</b> Включите её во вкладке «Безопасность».<br><button class="btn sm" style="margin-top:8px" onclick="tabNow='sec';panel()">Включить</button></div>`:'';
   const days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
   const nav=`<div class="nav">${[['day','День'],['week','Неделя'],['month','Месяц'],['all','Всё время']].map(([p,l])=>`<button class="${period==p?'on':''}" onclick="period='${p}';panel()">${l}</button>`).join('')}</div>`;
   let e,rev,qty,cnt,live,w,ti,note;
@@ -350,7 +350,7 @@ function homeTab(){
 function pauseCard(){
   const P=S.pause,hist=(S.pauses||[]).slice(0,15);
   return `<div class="card w"><h3>Приём заказов</h3>
-  ${P?`<div class="note" style="background:#eeded3;color:#660119;margin-top:10px"><b>Сейчас приём приостановлен</b><br>${esc(P.by)} · с ${hm(P.t)} (${fmtDur(Date.now()-P.t)})<br>Причина: ${esc(P.reason)}${P.note?'. '+esc(P.note):''}</div>
+  ${P?`<div class="note" style="background:#f6e7d4;color:#660119;margin-top:10px"><b>Сейчас приём приостановлен</b><br>${esc(P.by)} · с ${hm(P.t)} (${fmtDur(Date.now()-P.t)})<br>Причина: ${esc(P.reason)}${P.note?'. '+esc(P.note):''}</div>
   <button class="btn full" style="margin-top:10px" onclick="ownerResume()">Возобновить приём заказов</button>`
   :`<div class="row" style="border:0"><span>Статус</span><span class="pill p2">приём идёт</span></div>
   <button class="btn red full" onclick="ownerPause()">Приостановить приём заказов</button>`}
@@ -558,11 +558,11 @@ function itemRestore(k){
 const trashCard=()=>{const tr=S.mods.trash||[];return tr.length?`<details class="card w"><summary style="font-size:17px">Удалённые позиции<span class="mu"> · ${tr.length}</span></summary>${tr.map((t,k)=>`<div class="row"><span>${esc(t.n)}<br><span class="mu">${esc(t.c)} · ${dmy(t.del)}</span></span><button class="btn sm o" onclick="itemRestore(${k})">Вернуть</button></div>`).join('')}<p class="mu" style="margin-top:8px">Хранятся последние 30 удалённых позиций.</p></details>`:''};
 /* ---------- редактор фото: кадрирование, масштаб, поворот, фон ---------- */
 let PE=null;
-const PE_BG=[['#eee9d9','Беж'],['#fdf7e8','Белый'],['#660119','Тёмный'],['#660119','Винный']];
+const PE_BG=[['#f6e7d4','Беж'],['#fdf7e8','Белый'],['#660119','Тёмный'],['#660119','Винный']];
 /* editor хранит исходник и параметры кадра, чтобы при повторном открытии можно было отдалить до целого изображения */
 function peOpen(src,done,ar,init,origUrl){
   const im=new Image;
-  im.onload=()=>{PE={im,done,x:0,y:0,z:1,bg:'#eee9d9',ar:ar||1,origUrl:origUrl||null,dirty:!origUrl};if(init){PE.x=(init.x||0)*360;PE.y=(init.y||0)*360;PE.z=init.z||1;PE.bg=init.bg||PE.bg}peView()};
+  im.onload=()=>{PE={im,done,x:0,y:0,z:1,bg:'#f6e7d4',ar:ar||1,origUrl:origUrl||null,dirty:!origUrl};if(init){PE.x=(init.x||0)*360;PE.y=(init.y||0)*360;PE.z=init.z||1;PE.bg=init.bg||PE.bg}peView()};
   im.onerror=()=>toast('Не удалось открыть картинку');im.src=src;
 }
 const peFH=()=>360/PE.ar;
@@ -1073,7 +1073,7 @@ function nwPers(t,name){
 let nwSample='Богдан';
 function nwNote(title,body,tag){
   return `<div style="flex:1;min-width:210px;max-width:340px"><div class="mu" style="margin-bottom:6px;font-weight:700;color:var(--ink)">${tag}</div>
-  <div style="background:#e6e0cf;border-radius:26px;padding:14px 12px 22px">
+  <div style="background:#f6e7d4;border-radius:26px;padding:14px 12px 22px">
     <div style="display:flex;gap:10px;align-items:flex-start;background:#fdf7e8;color:#660119;border-radius:22px;padding:12px 14px;box-shadow:0 10px 30px #66011940">
       <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#660119;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 24 24" style="width:20px;height:20px;stroke:#fdf7e8;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4z"/><path d="M10 21h4"/></svg></span>
       <div style="min-width:0"><div style="font-size:11px;opacity:.6;letter-spacing:.4px;margin-bottom:2px">БЕЗПОВОДА</div><div style="font-weight:700;font-size:15px;word-wrap:break-word">${esc(title||'Заголовок уведомления')}</div>${body?`<div style="font-size:14px;line-height:1.3;word-wrap:break-word">${esc(body)}</div>`:''}</div>
@@ -1169,7 +1169,7 @@ async function shUnmap(i){
   const r=sh.d.sales[i];if(!r||!confirm('Убрать соответствие для «'+r.item+(r.variant?' · '+r.variant:'')+'»?'))return;
   try{await srvCall('shift/map',{item:r.item,variant:r.variant,product:null});sh.busy=false;await shLoad()}catch(e){toast(e.message)}
 }
-const shPicker=()=>`<div class="note" style="background:#eee9d9;color:var(--ink);margin:8px 0"><input type="text" id="sh-pq" placeholder="Найти позицию Restik" value="${esc(sh.pq)}" oninput="shSearch(this.value)" style="margin-bottom:8px"><div id="sh-pres">${shRes()}</div>
+const shPicker=()=>`<div class="note" style="background:#f6e7d4;color:var(--ink);margin:8px 0"><input type="text" id="sh-pq" placeholder="Найти позицию Restik" value="${esc(sh.pq)}" oninput="shSearch(this.value)" style="margin-bottom:8px"><div id="sh-pres">${shRes()}</div>
   <div class="row" style="border:0"><span class="mu">Множитель (сколько позиций Restik на одну)</span><input class="pi" type="number" step="any" min="0.001" value="${esc(sh.pmult)}" onchange="sh.pmult=this.value"></div>
   ${(shRow(sh.pick)||{}).variant?`<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" style="width:auto;margin:0" ${sh.pall?'checked':''} onchange="sh.pall=this.checked"> Для всех размеров этой позиции</label>`:''}</div>`;
 async function shConfirm(supp){
@@ -1317,7 +1317,7 @@ function stgReview(){
   ov.innerHTML=`<div class="rv-box"><h3>Проверьте изменения</h3><p class="mu" style="margin-bottom:10px">Гости увидят их сразу после публикации (${d.length}).</p>
   ${d.cards.length?`<div class="rv-cards">${d.cards.map(c=>(c.old?rvCard(c.old,'Было'):'')+rvCard(c.i,c.old?'Станет':'Новая позиция')).join('')}</div>`:''}
   <div class="rv-list">${d.map(x=>`<div class="${x.w?'rvw':''}">${esc(x.t)}</div>`).join('')}</div>
-  ${d.some(x=>x.w)?'<div class="note" style="background:#eeded3;color:#660119;margin-top:10px">Есть изменение цены больше чем на 50%. Проверьте, нет ли лишней цифры.</div>':''}
+  ${d.some(x=>x.w)?'<div class="note" style="background:#f6e7d4;color:#660119;margin-top:10px">Есть изменение цены больше чем на 50%. Проверьте, нет ли лишней цифры.</div>':''}
   <button class="btn full" style="margin-top:12px" onclick="stgApply()">Да, опубликовать</button><button class="btn o full" style="margin-top:8px" onclick="stgClose()">Назад, проверить ещё</button></div>`;
   document.body.appendChild(ov);
 }
@@ -1375,7 +1375,7 @@ function consentsTab(){
   if(CS.rows===null&&!CS.busy)csLoad();
   const lg=CS.lg,ts=t=>t?new Date(t).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'}):'—';
   const ph=lg?`<div class="card w"><h3 style="margin-bottom:6px">Реквизиты оператора</h3><p class="mu" style="margin-bottom:8px">Подставляются в политику и согласие (страницы /privacy, /consent, /terms и /seller). Изменение создаёт новую версию текстов, старые сохраняются.</p>
-    ${lg.complete?'':'<div class="note" style="background:#eeded3;color:#660119;margin:0 0 10px"><b>Реквизиты не заполнены.</b> Пока они пустые, соответствующие строки в публичных документах не показываются. Заполните их до запуска.</div>'}
+    ${lg.complete?'':'<div class="note" style="background:#f6e7d4;color:#660119;margin:0 0 10px"><b>Реквизиты не заполнены.</b> Пока они пустые, соответствующие строки в публичных документах не показываются. Заполните их до запуска.</div>'}
     ${(lg.fields||[]).map(([k,l])=>`<label class="l">${esc(l)}</label><input type="${k=='email'?'email':'text'}" id="lg-${k}" maxlength="200" value="${esc(lg.reqs[k]||'')}">`).join('')}
     <button class="btn" style="margin-top:10px" onclick="csSaveLegal()">Сохранить реквизиты</button>${CS.msg?`<p class="mu" style="margin-top:8px">${esc(CS.msg)}</p>`:''}
     <p class="mu" style="margin-top:10px">Документы: <a href="../privacy/" target="_blank">политика</a> (${esc(lg.policy)}), <a href="../consent/" target="_blank">согласие</a> (${esc(lg.consent)}), <a href="../terms/" target="_blank">условия карты</a> (${esc(lg.terms)}), <a href="../seller/" target="_blank">о продавце</a>.</p></div>`:'';
