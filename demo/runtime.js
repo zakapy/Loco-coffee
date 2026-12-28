@@ -236,7 +236,7 @@
 
   /* Демо-база хранит меню, сохранённое из кабинета владельца, и оно перекрывает стартовое из js/core.js.
      Когда стартовое меню меняется, увеличьте MENU_REV: сохранённое меню сбросится, карты гостей и заказы останутся. */
-  const MENU_REV = '2';
+  const MENU_REV = '3';
   function freshMenu() {
     if (query("SELECT v FROM settings WHERE k='demo:menu_rev'", [], true)[0]?.v === MENU_REV) return;
     sdb.run("DELETE FROM settings WHERE k IN ('shop:groups','shop:cats','shop:items','shop:mods','shop:banner','shop:banners')");

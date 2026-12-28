@@ -12,7 +12,7 @@ const V1=(p,l)=>[{l:l||'',p}];
    гость видит «цена уточняется» и заказать не может, пока владелец не поставит цену в кабинете. */
 function seedShop(){
   const I=[];let id=100;
-  const add=(c,n,img,d,vs,x={})=>I.push({id:++id,img:img?'img/menu/'+img+'.webp':'',c,n,a:'latte',d,vs,on:1,ch:[],...x});
+  const add=(c,n,img,d,vs,x={})=>I.push({id:++id,img:img?(['espresso','cappuccino','latte','flatwhite'].includes(img)?'img/photo/':'img/menu/')+img+'.webp':'',c,n,a:'latte',d,vs,on:1,ch:[],...x});
   /* объёмы и цены; milk — позиция с молоком: с альтернативным молоком каждый объём дороже на 100 ₽ */
   const two=(l,ps)=>ML(l,ps),milk=(l,ps)=>ML(l,ps,ps.map(p=>p+100)),M={alt:1},one=p=>V1(p);
   add('Классика','Эспрессо','espresso','Плотный и короткий',ML([30],[100]));
@@ -111,6 +111,7 @@ function seedShop(){
     bonus:{rates:[3,5,7,9],thresholds:[0,5000,12000,25000],names:['Зерно','Обжарка','Купаж','Резерв'],steps:[5,10,15],welcome:100,birthday:100},
     banner:{bc:'mini',head:'Зимнее меню',sub:'Сезонные напитки для тёплого настроения'},
     banners:[
+      {id:3,k:'Зимнее меню',t:'Капучино',s:'Согревает в снегопад',img:'img/photo/winter.webp',item:I.find(i=>i.n=='Капучино').id,link:{k:'item',id:I.find(i=>i.n=='Капучино').id},on:1},
       {id:1,k:'Сезонный хит',t:'Глинтвейн пряная ягода',s:'Согревает с первого глотка',item:I.find(i=>i.n=='Глинтвейн пряная ягода').id,link:{k:'item',id:I.find(i=>i.n=='Глинтвейн пряная ягода').id},on:1},
       {id:2,k:'Фирменный кофе',t:'Тёмный элексир Loco',s:'Попробуйте наш фирменный',item:I.find(i=>i.n=='Тёмный элексир Loco').id,link:{k:'item',id:I.find(i=>i.n=='Тёмный элексир Loco').id},on:1}
     ],
