@@ -255,6 +255,17 @@
   }
 
   let ready = null;
+  /* Запуск демо-сервера занимает главный поток на секунду-другую, и анимация заставки замирала: ждём, пока она доиграет
+     или гость смахнёт заставку. */
+  const afterSplash = () => new Promise(ok => {
+    const t0 = Date.now();
+    (function wait() {
+      const e = document.getElementById('spl');
+      if (!e && document.readyState === 'loading') return setTimeout(wait, 30);   // разметка заставки ещё не прочитана
+      if (!e || e.classList.contains('done') || e.dataset.go || Date.now() - t0 > 9000) return setTimeout(ok, e ? 200 : 0);
+      setTimeout(wait, 50);
+    })();
+  });
   /* первый запуск: модули сервера создают таблицы и демо-сотрудников, всё под общей блокировкой */
   const start = () => locked(async () => {
     const saved = await idbGet('db');
@@ -265,7 +276,7 @@
   });
   /* один запрос к серверу: взять свежую базу, выполнить, сохранить изменения */
   async function run(method, url, headers, body) {
-    if (!ready) ready = start().catch(e => { ready = null; throw e; });
+    if (!ready) ready = afterSplash().then(start).catch(e => { ready = null; throw e; });
     await ready;
     return locked(async () => {
       const ver = (await idbGet('ver')) || 0;
