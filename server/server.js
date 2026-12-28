@@ -1359,7 +1359,7 @@ const routes = {
   'POST /api/sms/callback': (r, b) => { console.log('[sms callback]', JSON.stringify(b).slice(0, 300)); return { ok: true }; },
   'GET /api/sms/callback': r => { console.log('[sms callback]', String(r.url).slice(0, 300)); return { ok: true }; },
 };
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.mp4': 'video/mp4' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.mp4': 'video/mp4', '.h264': 'application/octet-stream' };
 function readBody(req, lim = 60e3) {
   return new Promise((res, rej) => {
     let s = '';

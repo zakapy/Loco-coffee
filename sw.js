@@ -1,11 +1,10 @@
 /* Service worker: push-уведомления и офлайн-оболочка гостевого приложения (чтобы без интернета открывалась карта с резервным QR).
    Сначала кэш, обновление в фоне (приложение открывается сразу). API, панели баристы и владельца не кэшируются. */
-const CK='loco-shell-v4';
+const CK='loco-shell-v5';
 const BASE=new URL(self.registration.scope).pathname;
 /* Сначала кэш, обновление в фоне: приложение открывается сразу, без ожидания сети. Если версия страницы изменилась, клиентам уходит 'lc-updated'. */
 self.addEventListener('fetch',e=>{
   const r=e.request,u=new URL(r.url);
-  if(u.pathname.endsWith('.mp4'))return;   // видео грузит сам браузер: через сервис-воркер iPhone играет его ненадёжно
   if(r.method!=='GET'||u.origin!==location.origin||/^(api|staff|admin|consent|privacy|seller|terms)(\/|$)/.test(u.pathname.slice(BASE.length))||u.pathname.includes('/api/'))return;   // документы всегда свежие, без кэша
   e.respondWith((async()=>{
     const c=await caches.open(CK);
@@ -25,7 +24,7 @@ self.addEventListener('fetch',e=>{
     try{return await net}catch(x){return (await c.match(r,{ignoreSearch:true}))||Response.error()}
   })());
 });
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CK).then(c=>c.add(BASE+'img/splash-anim.webp')).catch(()=>{}))});
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CK).then(c=>c.add(BASE+'img/splash.h264')).catch(()=>{}))});
 /* при обновлении сервис-воркера старые кэши удаляются, а открытые окна один раз перезагружаются: гость сразу получает новую версию без переустановки закладки */
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
   const keys=await caches.keys(),old=keys.filter(n=>n.startsWith('loco-shell-')&&n!==CK);
