@@ -136,3 +136,19 @@ label.l,.drng label span{font:700 13px var(--sans);letter-spacing:0;text-transfo
 @media(max-width:960px){.dz{grid-template-columns:minmax(0,1fr)}.dz>*{min-width:0}}
 /* длинное название баннера не залезает на кнопки порядка */
 .bn-r summary .bn-n{flex:1;min-width:0}.bn-n>span:last-child{min-width:0}.bn-n b{max-width:100%}
+
+/* ================= макет «кофейный ритуал»: Manrope 700, пилюли разделов, бордовая панель ================= */
+:root{--disp:"Manrope",-apple-system,sans-serif}
+h1,h2,h3,.big,.gt,.sh,.onum,.scan h3,.scan .nm,.scan .big,.kpi b,.ccl-b b,.tn,.code6,.login h1{font-family:var(--disp);font-weight:700;letter-spacing:-.02em}
+.nav{gap:10px;border:0;padding:4px 0 10px;margin-bottom:12px}
+.nav button,.nav button.on{border:1px solid var(--line);background:var(--paper);border-radius:16px;padding:12px 17px;font-size:15px;box-shadow:0 3px 10px #43472e0f}
+.nav button.on{background:var(--olive);border-color:var(--olive);color:var(--cream)}
+.nav button.on::after{content:none}
+.card .nav button,.card .nav button.on{padding:9px 13px;font-size:14px;border-radius:13px;box-shadow:none}
+.tabsw{background:var(--wine);border:0;border-radius:40px;padding:8px 6px;top:8px;box-shadow:0 12px 28px #43472e33}
+.tabsw button,.tabsw button.on{color:var(--cream);padding:13px 4px;font-size:15px}
+.tabsw button:not(.on){opacity:.82}
+.tabsw button.on{font-weight:700}
+.tabsw button.on::after{content:none}
+.tabsw button+button::before{content:"";position:absolute;left:-2px;top:8px;bottom:8px;width:1px;background:#fdf7e855}
+.tabsw .cnt,.tabsw .cnt.r{background:var(--cream);color:var(--wine)}

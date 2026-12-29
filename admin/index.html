@@ -9,14 +9,14 @@
 <title>Loco — управление</title>
 <link rel="stylesheet" href="../css/panel.css?v=2">
 <link rel="stylesheet" href="../fonts/v2/fonts.css">
-<link rel="stylesheet" href="../css/loco.css?v=2">
+<link rel="stylesheet" href="../css/loco.css?v=3">
 </head>
 <body>
 <div id="root"></div>
 <script src="../js/config.js?v=3"></script>
-<script src="../demo/runtime.js?v=7"></script>
+<script src="../demo/runtime.js?v=8"></script>
 <script src="../lib/qrcode.js"></script>
-<script src="../js/core.js?v=5"></script>
+<script src="../js/core.js?v=6"></script>
 <script>
 const SESSION='lc_admin_session',IDLE=30*24*3600e3,ISSUER='Loco';
 let S=loadShop(),authed=false,tabNow='home',period='all',flow={step:'login',err:'',busy:false,setup:null,pending:null,tries:0,codes:null,resetAsk:false};
@@ -791,9 +791,7 @@ function banCard(){
   const b=DZ.banner;
   return `<h3 style="margin-bottom:6px">Баннеры на главной</h3><p class="mu" style="margin-bottom:8px">Если баннеров два и больше, гости листают их свайпом. Порядок: сверху вниз — слева направо.</p>
   ${DZ.banners.map(bnRow).join('')||'<p class="mu">Баннеров нет. Добавьте первый.</p>'}
-  <button class="btn sm" style="margin-top:10px" onclick="bnAdd()">＋ Добавить баннер</button>
-  <label class="l" style="margin-top:16px">Бонусная карточка под баннером</label>
-  <div class="bcv">${BC_VAR.map(([k,t,x])=>`<button class="${(b.bc||'join')==k?'on':''}" onclick="DZ.banner.bc='${k}';dzBanR()"><b>${t}</b><span>${x}</span></button>`).join('')}</div>`;
+  <button class="btn sm" style="margin-top:10px" onclick="bnAdd()">＋ Добавить баннер</button>`;
 }
 function dzSearch(v){DZ.q=v;dzList()}
 function dzView(v){DZ.view=v;dzViewBtns();dzSend()}

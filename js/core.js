@@ -111,7 +111,7 @@ function seedShop(){
     bonus:{rates:[3,5,7,9],thresholds:[0,5000,12000,25000],names:['Зерно','Обжарка','Купаж','Резерв'],maxPct:30,welcome:100,birthday:100},
     banner:{bc:'mini',head:'Зимнее меню',sub:'Сезонные напитки для тёплого настроения'},
     banners:[
-      {id:3,k:'Зимнее меню',t:'Капучино',s:'Согревает в снегопад',img:'img/photo/winter.webp',item:I.find(i=>i.n=='Капучино').id,link:{k:'item',id:I.find(i=>i.n=='Капучино').id},on:1},
+      {id:3,k:'',t:'Твой кофейный ритуал',s:'Согревает в снегопад',img:'img/photo/winter.webp',item:I.find(i=>i.n=='Капучино').id,link:{k:'item',id:I.find(i=>i.n=='Капучино').id},on:1},
       {id:1,k:'Сезонный хит',t:'Глинтвейн пряная ягода',s:'Согревает с первого глотка',item:I.find(i=>i.n=='Глинтвейн пряная ягода').id,link:{k:'item',id:I.find(i=>i.n=='Глинтвейн пряная ягода').id},on:1},
       {id:2,k:'Фирменный кофе',t:'Тёмный элексир Loco',s:'Попробуйте наш фирменный',item:I.find(i=>i.n=='Тёмный элексир Loco').id,link:{k:'item',id:I.find(i=>i.n=='Тёмный элексир Loco').id},on:1}
     ],
