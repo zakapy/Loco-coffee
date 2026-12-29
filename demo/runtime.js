@@ -255,14 +255,15 @@
   }
 
   let ready = null;
-  /* Запуск демо-сервера занимает главный поток на секунду-другую, и анимация заставки замирала: ждём, пока она доиграет
-     или гость смахнёт заставку. */
+  /* Запуск демо-сервера на секунду-другую (на телефоне и дольше) занимает главный поток: касания не обрабатываются.
+     Поэтому ждём, пока заставка уйдёт с экрана, а не пока доиграет анимация: иначе «Смахните вверх» не слушается пальца,
+     и меню открывается само по таймеру. */
   const afterSplash = () => new Promise(ok => {
     const t0 = Date.now();
     (function wait() {
       const e = document.getElementById('spl');
       if (!e && document.readyState === 'loading') return setTimeout(wait, 30);   // разметка заставки ещё не прочитана
-      if (!e || e.classList.contains('done') || e.dataset.go || Date.now() - t0 > 9000) return setTimeout(ok, e ? 200 : 0);
+      if (!e || e.dataset.go || Date.now() - t0 > 20000) return setTimeout(ok, e ? 500 : 0);   // 500 мс: даём заставке уехать
       setTimeout(wait, 50);
     })();
   });

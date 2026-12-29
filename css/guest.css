@@ -446,3 +446,10 @@ h1,h2,h3,.h2,.gh,.stat,.bal,.sec h2,.mh h1,.isheet h1,.sheet h3,.faq .fh b,.card
 .cartbar{position:absolute;left:16px;right:16px;z-index:10;bottom:calc(max(12px,calc(max(var(--sab),var(--gap,0px)) - 8px)) + 68px);display:flex;align-items:center;gap:10px;border:0;border-radius:30px;background:var(--olive);color:var(--cream);padding:14px 20px;font-size:15px;font-weight:600;box-shadow:0 10px 24px #43472e44;animation:fade .25s}
 .cartbar svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .cartbar b{margin-left:auto;font-weight:700}
+
+/* экран целиком, вместе с полосой часов (значок на экране «Домой», black-translucent): баннер уходит под часы */
+html.edge,html.edge body{height:100vh;min-height:100vh}
+html.edge #topc{display:none}
+/* подложка под часами: появляется, когда под ними уже не баннер, а обычный текст */
+#sbar{position:absolute;left:0;right:0;top:0;height:var(--sat);z-index:9;background:var(--cream);opacity:0;pointer-events:none;transition:opacity .2s}
+#sbar.on{opacity:1}
