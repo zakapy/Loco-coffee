@@ -330,21 +330,4 @@
   }
 
   window.LocoDemo = { page: async path => (await run('GET', path, {}, '')).body, reset, accounts: DEMO, base: BASE };
-
-  /* ---------- ярлычок «демо»: переход между тремя приложениями и пароли ---------- */
-  addEventListener('DOMContentLoaded', () => {
-    if (window.parent !== window || document.documentElement.hasAttribute('data-doc')) return;   // не в предпросмотре и не на страницах документов
-    if (location.pathname === BASE_PATH || location.pathname === BASE_PATH + 'index.html') return;   // в гостевом приложении ярлычка нет, только у баристы и владельца
-    const box = document.createElement('div');
-    box.id = 'lc-demo';
-    box.innerHTML = '<button type="button" class="t" aria-expanded="false">демо</button><div class="p" hidden><b>Демо-версия Loco</b>' +
-      '<a href="' + BASE + '">Гостю</a><a href="' + BASE + 'staff/">Баристе</a><a href="' + BASE + 'admin/">Владельцу</a>' +
-      '<p>Бариста: <code>' + DEMO.barista[0] + '</code> / <code>' + DEMO.barista[1] + '</code><br>Владелец: <code>' + DEMO.owner[0] + '</code> / <code>' + DEMO.owner[1] + '</code></p>' +
-      '<p>SMS не отправляются: код показывается на экране. Данные хранятся только в этом браузере.</p><button type="button" class="r">Сбросить демо</button></div>';
-    document.body.appendChild(box);
-    const p = box.querySelector('.p'), t = box.querySelector('.t');
-    t.onclick = () => { p.hidden = !p.hidden; t.setAttribute('aria-expanded', String(!p.hidden)); };
-    box.querySelector('.r').onclick = () => { if (confirm('Удалить все демо-данные на этом устройстве?')) reset(); };
-    addEventListener('pointerdown', e => { if (!box.contains(e.target)) { p.hidden = true; t.setAttribute('aria-expanded', 'false'); } });
-  });
 })();
