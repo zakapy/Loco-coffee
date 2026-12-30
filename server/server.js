@@ -371,7 +371,7 @@ function legalSet(req, body) {
 /* ---------- сессии гостя ---------- */
 const bearer = req => (/^Bearer (\w{64})$/.exec(req.headers.authorization || '') || [])[1];
 /* вход гостя запоминаем ещё и в cookie (HttpOnly, 400 дней): если iOS сотрёт память приложения (удалили закладку, переустановили), вход вернётся без SMS */
-const guestCookie = req => (/(?:^|;\s*)bz_sid=(\w{64})(?:;|$)/.exec(req.headers.cookie || '') || [])[1];
+const guestCookie = req => (/(?:^|;\s*)lc_sid=(\w{64})(?:;|$)/.exec(req.headers.cookie || '') || [])[1];
 const guestTok = req => bearer(req) || guestCookie(req);
 function authUser(req) {
   const tk = guestTok(req);
@@ -883,8 +883,9 @@ function refundOrderBonuses(o, t, text) {
   if (!(o.user_id && o.spent && !o.refunded)) return;
   const u = db.prepare('SELECT bd_exp FROM users WHERE id=?').get(o.user_id);
   const g = o.spent_gift > 0 && u && u.bd_exp > t ? Math.min(o.spent_gift, o.spent) : 0;
-  db.prepare('UPDATE users SET bonus=bonus+?, bd_gift=bd_gift+? WHERE id=?').run(o.spent, g, o.user_id);
-  db.prepare('INSERT INTO bonus_history(user_id,delta,text,created_at) VALUES(?,?,?,?)').run(o.user_id, o.spent, text, t);
+  const back = o.spent - (o.spent_gift > 0 && !g ? Math.min(o.spent_gift, o.spent) : 0);   // подарочные бонусы, срок которых вышел, не возвращаются
+  db.prepare('UPDATE users SET bonus=bonus+?, bd_gift=bd_gift+? WHERE id=?').run(back, g, o.user_id);
+  db.prepare('INSERT INTO bonus_history(user_id,delta,text,created_at) VALUES(?,?,?,?)').run(o.user_id, back, text, t);
   db.prepare('UPDATE orders SET refunded=1 WHERE id=?').run(o.id);
 }
 /* заказ с онлайн-оплатой не оплачен (не прошёл платёж или вышло время): отменяем и возвращаем бонусы */
@@ -912,7 +913,17 @@ function payWebhook(req, body) {
   } else if (status === 'failed') cancelUnpaid(o.id, 'Оплата не прошла');
   return { ok: true };
 }
+/* ответ на заказ потерялся и гость нажал ещё раз: по тому же ключу возвращаем уже созданный заказ, а не делаем второй */
+const orderSeen = new Map();
 async function createOrder(req, body, ip) {
+  const rid = typeof body.rid === 'string' && /^\w{8,40}$/.test(body.rid) ? body.rid : '';
+  for (const [k, v] of orderSeen) if (now() - v.t > 15 * 60e3) orderSeen.delete(k);
+  if (rid && orderSeen.has(rid)) return orderSeen.get(rid).out;
+  const out = await newOrder(req, body, ip);
+  if (rid) orderSeen.set(rid, { t: now(), out });
+  return out;
+}
+async function newOrder(req, body, ip) {
   if (getPause()) throw new HttpError(409, 'Приём заказов временно приостановлен', { code: 'pause' });
   const online = body.pay === 'online';
   if (online && !pay.enabled()) throw new HttpError(409, 'Онлайн-оплата пока недоступна. Оплатите заказ на кассе в кофейне', { code: 'pay_off' });
@@ -922,9 +933,10 @@ async function createOrder(req, body, ip) {
   h.push(t); ordHits.set(ip, h);
   let u = null;
   if (bearer(req)) u = authUser(req);
+  else if (guestTok(req)) { try { u = authUser(req); } catch (e) {} }   // вход восстановлен из cookie
   const lines = Array.isArray(body.lines) ? body.lines.slice(0, 40).map(l => ({
     n: String(l.n || '').slice(0, 80), a: String(l.a || '').slice(0, 20), img: String(l.img || '').slice(0, 60), qty: Math.max(1, Math.min(99, Math.round(+l.qty) || 1)),
-    unit: Math.max(0, Math.round(+l.unit) || 0), opts: Array.isArray(l.opts) ? l.opts.slice(0, 12).map(o => ({ t: String(o.t || '').slice(0, 60), p: Math.max(0, Math.min(9999, Math.round(+o.p) || 0)) })) : [], note: String(l.note || '').slice(0, 120) })) : [];
+    unit: Math.max(0, Math.round(+l.unit) || 0), opts: Array.isArray(l.opts) ? l.opts.slice(0, 60).map(o => ({ t: String(o.t || '').slice(0, 60), p: Math.max(0, Math.min(9999, Math.round(+o.p) || 0)) })) : [], note: String(l.note || '').slice(0, 120) })) : [];
   if (!lines.length) throw new HttpError(400, 'Пустой заказ');
   const sum = Math.round(+body.sum), spent = Math.round(+body.spent) || 0, paid = Math.round(+body.paid);
   if (![sum, paid].every(Number.isFinite) || sum < 1 || paid < 0 || sum > 100000 || paid > 100000 || spent < 0) throw new HttpError(400, 'Некорректная сумма заказа');
@@ -1088,6 +1100,22 @@ const SHOP_CHECK = {
   bonus: v => isObj(v) && arr4(v.rates, null) && v.rates.every(x => x >= 0 && x <= 100) && arr4(v.thresholds, null) && v.thresholds.every((x, i, a) => x >= 0 && (!i || x >= a[i - 1])) && Array.isArray(v.names) && v.names.length === 4 && v.names.every(n => typeof n === 'string' && n.trim() && n.length <= 20)
     && (v.maxPct === undefined || pctOk(v.maxPct)) && numOr(v.welcome, 0) >= 0 && numOr(v.welcome, 0) <= 100000 && numOr(v.birthday, 0) >= 0 && numOr(v.birthday, 0) <= 100000,
 };
+/* фото и номера позиций попадают в разметку у всех гостей: принимаем только безопасные значения */
+const safeImg = v => v === undefined || v === null || (typeof v === 'string' && !/["'<>\\\s`]/.test(v) && !/^\s*javascript:/i.test(v));
+const safeRec = x => isObj(x) && Number.isInteger(x.id) && safeImg(x.img) && safeImg(x.orig);
+/* бариста меняет только наличие (стоп-лист) и цены, остальное берётся из сохранённого меню */
+function staffItems(sent, perms) {
+  let base = null; try { base = JSON.parse(getSetting('shop:items', 'null')); } catch (e) {}
+  if (!Array.isArray(base)) return sent;   // меню ещё не сохраняли: проверки выше всё равно действуют
+  const by = new Map(sent.filter(isObj).map(x => [x.id, x]));
+  return base.map(it => {
+    const n = by.get(it.id); if (!n) return it;
+    const r = { ...it };
+    if (perms.stop) r.on = n.on ? 1 : 0;
+    if (perms.price && Array.isArray(it.vs)) r.vs = it.vs.map((v, i) => { const p = n.vs && n.vs[i] && Math.round(+n.vs[i].p); return Number.isFinite(p) && p >= 0 && p <= 100000 ? { ...v, p } : v; });
+    return r;
+  });
+}
 function shopSave(req, body) {
   const st = authStaff(req), owner = st.role === 'Владелец', f = isObj(body.fields) ? body.fields : {}, perms = permsOf(st);
   let n = 0;
@@ -1095,7 +1123,8 @@ function shopSave(req, body) {
     if (!SHOP_PUB.includes(k)) throw new HttpError(400, 'Неизвестное поле: ' + k);
     if (!owner && !(k === 'items' && (perms.stop || perms.price))) throw new HttpError(403, 'Нет прав на изменение: ' + k);
     if (!SHOP_CHECK[k](f[k])) throw new HttpError(400, 'Некорректные данные: ' + k);
-    const raw = JSON.stringify(f[k]);
+    if ((k === 'items' || k === 'banners') && !f[k].every(safeRec)) throw new HttpError(400, 'Некорректные данные: ' + k);
+    const raw = JSON.stringify(k === 'items' && !owner ? staffItems(f[k], perms) : f[k]);
     if (raw.length > 900e3) throw new HttpError(413, 'Слишком большой объём: ' + k);
     putSetting('shop:' + k, raw); n++;
   }

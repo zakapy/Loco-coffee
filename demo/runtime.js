@@ -205,7 +205,7 @@
   async function loadServer(saved) {
     const names = ['env', 'db', 'legal', 'secret', 'smsaero', 'geo', 'greet', 'pay', 'push', 'restik', 'shift', 'server'];
     const [src, wasm] = await Promise.all([
-      Promise.all(names.map(n => realFetch(BASE + 'server/' + n + '.js').then(r => { if (!r.ok) throw new Error('нет файла server/' + n + '.js'); return r.text(); }))),
+      Promise.all(names.map(n => realFetch(BASE + 'server/' + n + '.js?v=10').then(r => { if (!r.ok) throw new Error('нет файла server/' + n + '.js'); return r.text(); }))),
       realFetch(BASE + 'vendor/sql-wasm.wasm').then(r => r.arrayBuffer()),
       new Promise((ok, no) => { const s = document.createElement('script'); s.src = BASE + 'vendor/sql-wasm.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }),
     ]);

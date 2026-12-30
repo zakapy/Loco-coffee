@@ -194,7 +194,7 @@ function logAct(S,who,text){S.log.unshift({t:Date.now(),who,text});S.log=S.log.s
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rub=n=>Math.round(n).toLocaleString('ru-RU')+' ₽';
 const hm=t=>new Date(t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
-const ago=t=>{const m=Math.floor((Date.now()-t)/60000);return m<1?'только что':m+' мин назад'};
+const ago=t=>{const m=Math.floor((Date.now()-t)/60000);return m<1?'только что':(m<60?m+' мин':m<1440?Math.floor(m/60)+' ч':Math.floor(m/1440)+' дн.')+' назад'};
 
 /* ---------- пароли и 2FA (WebCrypto) ---------- */
 const b64e=u=>btoa(String.fromCharCode(...u));

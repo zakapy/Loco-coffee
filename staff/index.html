@@ -15,9 +15,9 @@
 <div id="root"></div>
 <script src="../lib/qrcode.js"></script>
 <script src="../js/config.js?v=3"></script>
-<script src="../demo/runtime.js?v=8"></script>
+<script src="../demo/runtime.js?v=10"></script>
 <script src="../lib/jsQR.js"></script>
-<script src="../js/core.js?v=6"></script>
+<script src="../js/core.js?v=7"></script>
 <script>
 const SESSION='lc_staff_session',SRV='lc_staff_srv',IDLE=3650*24*3600e3;
 let S=loadShop(),me=null,cat='',selTable=null,tabNow='orders',stopQ='',stopCat='all',openOrd=null,showDone=false,loginErr='',busy=false,lastCount=-1;
@@ -349,7 +349,7 @@ function payBox(o){
 function ordCard(o){
   const op=openOrd==o.id,min=Math.floor((Date.now()-o.t)/60000),late=o.st<2&&min>=7;
   return `<div class="ord ${op&&selTable==o.table?'hl':''} ${late?'late':''}">
-  <button class="oh" onclick="openO(${o.id})"><div class="tn"><small>${o.table=='take'||o.table=='hall'?'':'стол'}</small>${o.table=='take'?'↗':o.table=='hall'?'🏠':o.table}</div><div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="onum">№${ono(o)}</b><span class="pill p${o.st}">${['Новый','Готовится','Готов'][o.st]}</span>${late?`<span class="pill p0">${o.st==1?'готовится':'ждёт'} ${min} мин</span>`:''}</div><div class="mu" style="margin-top:3px">${o.lines.map(l=>esc(l.n)+' ×'+l.qty).join(', ')}</div></div><div style="text-align:right"><b>${rub(o.paid!=null?o.paid:o.sum)}</b><div class="mu">${ago(o.t)}</div>${o.pay=='cash'?'<span class="pbadge cash">на кассе</span>':'<span class="pbadge on">оплачено</span>'}</div></button>
+  <button class="oh" onclick="openO(${o.id})"><div class="tn"><small>${o.table=='take'||o.table=='hall'?'':'стол'}</small>${o.table=='take'?'↗':o.table=='hall'?'🏠':o.table}</div><div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="onum">№${ono(o)}</b><span class="pill p${o.st}">${['Новый','Готовится','Готов'][o.st]}</span>${late?`<span class="pill p0">${o.st==1?'готовится':'ждёт'} ${dur(min)}</span>`:''}</div><div class="mu" style="margin-top:3px">${o.lines.map(l=>esc(l.n)+' ×'+l.qty).join(', ')}</div></div><div style="text-align:right"><b>${rub(o.paid!=null?o.paid:o.sum)}</b><div class="mu">${ago(o.t)}</div>${o.pay=='cash'?'<span class="pbadge cash">на кассе</span>':'<span class="pbadge on">оплачено</span>'}</div></button>
   ${op?`<div class="ob">
     ${payBox(o)}
     ${o.name?`<div class="ol"><span>Гость</span><b>${esc(o.name)}</b></div>`:''}
@@ -364,8 +364,10 @@ function ordCard(o){
 const LATE_MIN=10;
 const lateList=()=>S.orders.filter(o=>o.st==0&&Date.now()-o.t>=LATE_MIN*60000);
 const lateSeen=new Set();
+/* долгое ожидание показываем часами и днями, а не тысячами минут */
+const dur=m=>m<60?m+' мин':m<1440?Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':''):Math.floor(m/1440)+' дн.';
 /* напоминание: заказ не взят в работу больше 10 минут: плашка вверху, звонок и сообщение (один раз на заказ) */
-setInterval(()=>{if(!me)return;const l=lateList().filter(o=>!lateSeen.has(o.id));if(l.length){l.forEach(o=>lateSeen.add(o.id));beep();toast('⏰ Заказ №'+ono(l[0])+' ждёт уже '+Math.floor((Date.now()-l[0].t)/60000)+' мин. Возьмите его в работу')}if(lateList().length&&!$('#cx')&&!$('#pz')&&!document.hidden){const a=document.activeElement;if(!(a&&['INPUT','TEXTAREA'].includes(a.tagName)))paint()}},30000);
+setInterval(()=>{if(!me)return;const l=lateList().filter(o=>!lateSeen.has(o.id));if(l.length){l.forEach(o=>lateSeen.add(o.id));beep();toast('⏰ Заказ №'+ono(l[0])+' ждёт уже '+dur(Math.floor((Date.now()-l[0].t)/60000))+'. Возьмите его в работу')}if(lateList().length&&!$('#cx')&&!$('#pz')&&!document.hidden){const a=document.activeElement;if(!(a&&['INPUT','TEXTAREA'].includes(a.tagName)))paint()}},30000);
 function openO(id){openOrd=openOrd==id?null:id;const o=S.orders.find(x=>x.id==id);selTable=openOrd&&o&&o.table!='take'&&o.table!='hall'?+o.table:null;paint()}
 function nextSt(id){const o0=S.orders.find(o=>o.id==id);if(o0&&o0.sid&&o0.st<3)setSrvSt(o0.sid,o0.st+1);shopMut(x=>{const o=x.orders.find(o=>o.id==id);if(o&&o.st<3)o.st++;if(o&&o.st==2)logAct(x,me.name,'Заказ №'+ono(o)+' готов')});openOrd=null;touch();paint()}
 /* отмена заказа в два шага: причина → подтверждение (защита от случайного нажатия) */
@@ -499,7 +501,7 @@ function ordersView(live,all,done){
     <div class="map">${mapSvg()}<div class="legend"><span><i style="background:#66011924;border-color:#660119"></i>новый</span><span><i style="background:#f6e7d4;border-color:#43472e"></i>готовится</span><span><i style="background:#43472e3d;border-color:#43472e"></i>готов</span><span><i style="background:#fdf7e8"></i>свободен</span></div></div>
     ${shown().some(i=>!i.on)?`<button class="card w stopnote" onclick="tabNow='stop';stopCat='off';paint();scrollTo(0,0)"><b>Сейчас в стоп-листе: ${shown().filter(i=>!i.on).length}</b><span class="mu">Открыть список</span></button>`:''}
   </div><div>
-    ${lateList().length?`<div class="card" style="background:#f6e7d4;color:#660119;margin-bottom:10px"><b>⏰ Не взято в работу более ${LATE_MIN} минут</b><br>${lateList().map(o=>`<button class="btn sm" style="margin:6px 6px 0 0" onclick="openO(${o.id});scrollTo(0,0)">№${ono(o)} · ${Math.floor((Date.now()-o.t)/60000)} мин</button>`).join('')}</div>`:''}
+    ${lateList().length?`<div class="card" style="background:#f6e7d4;color:#660119;margin-bottom:10px"><b>⏰ Не взято в работу более ${LATE_MIN} минут</b><br>${lateList().map(o=>`<button class="btn sm" style="margin:6px 6px 0 0" onclick="openO(${o.id});scrollTo(0,0)">№${ono(o)} · ${dur(Math.floor((Date.now()-o.t)/60000))}</button>`).join('')}</div>`:''}
     <div class="row" style="border:0;padding-top:0"><h2 style="margin:0">Заказы${selTable?' · стол '+selTable:''}</h2>${selTable?`<button class="btn sm o" onclick="selTable=null;paint()">Показать все</button>`:''}</div>
     ${live.length?live.map(ordCard).join(''):`<div class="card mu" style="text-align:center;padding:36px">${selTable?'За этим столом сейчас нет заказов.':'Новых заказов нет. Они появятся здесь сразу после оформления гостем.'}</div>`}
     ${done.length?`<button class="btn o full" onclick="showDone=!showDone;paint()">${showDone?'Скрыть':'Показать'} выданные (${done.length})</button>${showDone?done.map(doneCard).join(''):''}`:''}
@@ -517,7 +519,7 @@ function paint(){
   const done=S.orders.filter(o=>o.st>=3).slice(-6).reverse();
   const off=shown().filter(i=>!i.on).length,P=S.pause;
   root.innerHTML=`<div class="wrap">
-  <div class="top"><div class="logo"><img class="lg" src="../img/logo.svg" alt="Loco"><small>смена · ${esc(me.name)}, ${esc(me.role)}</small></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="chip">${all} в работе</span><button class="btn o sm" onclick="logout()">Выйти</button></div></div>
+  <div class="top"><div class="logo"><img class="lg" src="../img/logo.svg" alt="Loco"><small>смена · ${esc(me.name)}${String(me.name).toLowerCase()==String(me.role).toLowerCase()?'':', '+esc(me.role)}</small></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="chip">${all} в работе</span><button class="btn o sm" onclick="logout()">Выйти</button></div></div>
   ${pushBar()}
   ${P?`<div class="pausebar"><div><b>Приём заказов приостановлен</b><span>${esc(P.by)}, с ${hm(P.t)} · ${esc(P.reason)}</span></div>${me.pause?`<button class="btn sm" onclick="openResume()">Возобновить</button>`:''}</div>`:''}
   <div class="tabsw"><button class="${tabNow=='orders'?'on':''}" onclick="setTab('orders')">Заказы${all?`<i class="cnt">${all}</i>`:''}</button><button class="${tabNow=='stop'?'on':''}" onclick="setTab('stop')">Стоп-лист${off?`<i class="cnt r">${off}</i>`:''}</button>${me.price?`<button class="${tabNow=='price'?'on':''}" onclick="setTab('price')">Цены</button>`:''}</div>
