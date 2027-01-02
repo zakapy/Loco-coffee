@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" href="../img/icon-192.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <title>Loco — смена</title>
-<link rel="stylesheet" href="../css/panel.css?v=2">
+<link rel="stylesheet" href="../css/panel.css?v=3">
 <link rel="stylesheet" href="../fonts/v2/fonts.css">
 <link rel="stylesheet" href="../css/loco.css?v=3">
 </head>
@@ -15,9 +15,10 @@
 <div id="root"></div>
 <script src="../lib/qrcode.js"></script>
 <script src="../js/config.js?v=3"></script>
-<script src="../demo/runtime.js?v=11"></script>
+<script src="../demo/runtime.js?v=14"></script>
 <script src="../lib/jsQR.js"></script>
-<script src="../js/core.js?v=7"></script>
+<script src="../js/seed.js?v=3"></script>
+<script src="../js/core.js?v=10"></script>
 <script>
 const SESSION='lc_staff_session',SRV='lc_staff_srv',IDLE=3650*24*3600e3;
 let S=loadShop(),me=null,cat='',selTable=null,tabNow='orders',stopQ='',stopCat='all',openOrd=null,showDone=false,loginErr='',busy=false,lastCount=-1;
@@ -36,7 +37,26 @@ function logout(){
   const tk=srvTok();
   try{if(tk){const h={'Content-Type':'application/json',Authorization:'Bearer '+tk},post=(u,b)=>fetch(API+u,{method:'POST',headers:h,body:JSON.stringify(b||{})}).catch(()=>{});
     (async()=>{try{const reg=await navigator.serviceWorker.getRegistration(),sub=reg&&await reg.pushManager.getSubscription();if(sub)await post('staff/push/unsubscribe',{endpoint:sub.endpoint})}catch(e){}await post('staff/logout')})()}
-    localStorage.removeItem(SESSION);localStorage.removeItem(SRV)}catch(e){};me=null;loginErr='';pushSt='';loginView()}
+    localStorage.removeItem(SESSION);localStorage.removeItem(SRV)}catch(e){};me=null;loginErr='';pushSt='';purgeGuests();loginView()}
+/* после выхода на планшете не остаётся имён, телефонов и заказов гостей (свои заказы гостя с этого же устройства — с ключом key — не трогаем) */
+function purgeGuests(){shopMut(x=>{x.orders=x.orders.filter(o=>o.key);x.clients={}});S=loadShop();openOrd=openDoneId=selTable=null}
+/* номер самого нового заказа: по нему понимаем, что пришёл новый (количество для этого не годится: старые заказы убираются) */
+/* кофейня этого устройства: 0 — показывать заказы всех */
+const PT_KEY='lc_staff_point';
+let myPt=0;try{myPt=+localStorage.getItem(PT_KEY)||0}catch(e){}
+const ptOne=()=>{const L=openPts(S);return L.length>1?L.find(g=>g.id==myPt)||null:L[0]||null};   // null — выбраны все кофейни
+const myOrd=()=>{const L=openPts(S),g=ptOne();return L.length>1&&g?S.orders.filter(o=>!o.shop||o.shop==g.id):S.orders};
+const ptAll=()=>openPts(S).length>1&&!ptOne();
+/* стоп-лист и пауза относятся к кофейне этого устройства */
+const sid=()=>{const g=ptOne();return g?g.id:0};
+const isOff=i=>!ptAll()&&itemOff(i,sid());
+const ptNote=()=>openPts(S).length>1&&ptOne()?' · '+ptOne().addr:'';
+function setMyPt(id){myPt=id;try{localStorage.setItem(PT_KEY,id)}catch(e){}selTable=openOrd=null;lastCount=newest();paint();pushCheck()}
+function ptPick(){
+  const L=openPts(S);if(L.length<2)return '';const c=ptOne();
+  return `<div class="card" style="margin-bottom:14px"><b>Кофейня на этом устройстве</b><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${[{id:0,addr:'Все кофейни'},...L].map(g=>`<button class="btn sm ${(c?c.id:0)==g.id?'':'o'}" onclick="setMyPt(${g.id})">${esc(g.addr)}</button>`).join('')}</div>${c?'':'<p class="mu" style="margin:10px 0 0">Выберите свою кофейню: останутся только её заказы и уведомления, появится план столов.</p>'}</div>`;
+}
+const newest=()=>myOrd().reduce((m,o)=>Math.max(m,o.id),0);
 function loginView(){
   const left=lockLeft('staff');
   root.innerHTML=`<div class="login"><form class="box" onsubmit="return doLogin(event)" autocomplete="on">
@@ -257,7 +277,7 @@ async function startCam(){
       }catch(e){}
       busy=false;
       if(txt){
-        if(/^BZD?1\./.test(txt)){stopCam();return scLookup(txt)}
+        if(/^LC1\./.test(txt)){stopCam();return scLookup(txt)}
         if(!bad++||bad%40==0){sc.err='Это не QR-код карты Loco';const h=$('#scan .mu');if(h)h.insertAdjacentHTML('afterend','<div class="errb">'+sc.err+'</div>')}
       }
     }
@@ -270,27 +290,28 @@ function stopCam(){cancelAnimationFrame(scRaf);if(scStream){scStream.getTracks()
 
 /* ---------- экстренная остановка приёма заказов (только по праву от владельца) ---------- */
 let pz=null;
-function openPause(){if(!refresh()||!me.pause)return;pz={step:'reason',i:-1,note:''};pzDraw()}
-function openResume(){if(!refresh()||!me.pause)return;pz={step:'resume'};pzDraw()}
+function openPause(){if(!refresh()||!me.pause)return;if(ptAll()){setTab('orders');return toast('Сначала выберите кофейню, где остановить заказы')}pz={shop:sid(),step:'reason',i:-1,note:''};pzDraw()}
+function openResume(id){if(!refresh()||!me.pause)return;pz={shop:id,step:'resume'};pzDraw()}
+const pzAt=()=>openPts(S).length>1&&ptAddr(S,pz.shop)?': '+esc(ptAddr(S,pz.shop)):'';
 function closePz(){pz=null;const e=$('#pz');if(e)e.remove()}
 function pzShell(inner){let e=$('#pz');if(!e){e=document.createElement('div');e.id='pz';e.className='scan';document.body.appendChild(e)}e.innerHTML=`<div class="sb">${inner}</div>`}
 function pzDraw(){
   if(!pz)return;
-  if(pz.step=='reason')pzShell(`<h3>Остановить приём заказов</h3><p class="mu" style="margin-bottom:12px">Выберите причину. Её увидит владелец.</p>
+  if(pz.step=='reason')pzShell(`<h3>Остановить приём заказов${pzAt()}</h3><p class="mu" style="margin-bottom:12px">Выберите причину. Её увидит владелец.</p>
     <div class="reasons">${PAUSE_REASONS.map((r,i)=>`<button class="${pz.i==i?'on':''}" onclick="pz.i=${i};pzDraw()">${esc(r)}</button>`).join('')}</div>
     <input type="text" id="pzn" maxlength="120" placeholder="Комментарий (необязательно)" value="${esc(pz.note)}" oninput="pz.note=this.value" style="margin-top:10px">
     ${pz.err?`<div class="errb">${esc(pz.err)}</div>`:''}
     <button class="btn full" onclick="pzNext()">Продолжить</button><button class="btn o full" style="margin-top:8px" onclick="closePz()">Отмена</button>`);
-  else if(pz.step=='confirm')pzShell(`<div class="okmark" style="color:var(--er)">!</div><h3 style="text-align:center;margin-top:10px">Точно остановить приём?</h3>
+  else if(pz.step=='confirm')pzShell(`<div class="okmark" style="color:var(--er)">!</div><h3 style="text-align:center;margin-top:10px">Точно остановить приём${pzAt()}?</h3>
     <p class="mu" style="text-align:center;margin:0 0 12px">Причина: <b>${esc(PAUSE_REASONS[pz.i])}</b>${pz.note?'<br>'+esc(pz.note):''}</p>
     <div class="warnb">Гости не смогут оформлять новые заказы. Уже принятые заказы останутся в работе. Владелец увидит остановку.</div>
     <button class="btn red full" style="margin-top:6px;background:var(--er);color:#fdf7e8" id="pzb" onclick="pzDo()">Да, остановить приём</button><button class="btn o full" style="margin-top:8px" onclick="pz.step='reason';pzDraw()">Назад</button>`);
-  else if(pz.step=='resume')pzShell(`<h3>Возобновить приём заказов?</h3><p class="mu" style="margin-bottom:12px">Гости снова смогут оформлять заказы.</p>
+  else if(pz.step=='resume')pzShell(`<h3>Возобновить приём заказов${pzAt()}?</h3><p class="mu" style="margin-bottom:12px">Гости снова смогут оформлять заказы.</p>
     <button class="btn ok full" id="pzb" onclick="resumeDo()">Да, возобновить</button><button class="btn o full" style="margin-top:8px" onclick="closePz()">Отмена</button>`);
 }
 function pzNext(){if(pz.i<0){pz.err='Выберите причину';return pzDraw()}pz.err='';pz.step='confirm';pzDraw()}
-function pzDo(){const b=$('#pzb');if(b){if(b.dataset.busy)return;b.dataset.busy=1}if(!refresh()||!me.pause)return closePz();setPause(true,me.name,PAUSE_REASONS[pz.i],pz.note.trim());closePz();S=loadShop();toast('Приём заказов приостановлен');paint();scrollTo(0,0)}
-function resumeDo(){const b=$('#pzb');if(b){if(b.dataset.busy)return;b.dataset.busy=1}if(!refresh()||!me.pause)return closePz();setPause(false,me.name);closePz();S=loadShop();toast('Приём заказов возобновлён');paint();scrollTo(0,0)}
+function pzDo(){const b=$('#pzb');if(b){if(b.dataset.busy)return;b.dataset.busy=1}if(!refresh()||!me.pause)return closePz();setPause(true,me.name,PAUSE_REASONS[pz.i],pz.note.trim(),pz.shop);closePz();S=loadShop();toast('Приём заказов приостановлен');paint();scrollTo(0,0)}
+function resumeDo(){const b=$('#pzb');if(b){if(b.dataset.busy)return;b.dataset.busy=1}if(!refresh()||!me.pause)return closePz();setPause(false,me.name,'','',pz.shop);closePz();S=loadShop();toast('Приём заказов возобновлён');paint();scrollTo(0,0)}
 
 /* ---------- панель ---------- */
 function refresh(){
@@ -298,11 +319,12 @@ function refresh(){
   return !!me;
 }
 function tableState(n){
-  const a=S.orders.filter(o=>o.table==n&&o.st<3);
+  const a=myOrd().filter(o=>o.table==n&&o.st<3);
   if(!a.length)return {s:'free',c:0};
   return {s:a.some(o=>o.st==0)?'new':a.some(o=>o.st==1)?'work':'ready',c:a.length};
 }
 function mapSvg(){
+  const g=ptOne(),L0=pointsOf(S)[0],plan=!g||!L0||g.id==L0.id;   // план нарисован для первой кофейни, у остальных столы списком
   let s=`<svg viewBox="0 0 360 372" role="img" aria-label="План зала">
   <path d="M50 8H322V246H354V364H6V246H50Z" fill="#fdf7e8" stroke="#66011944" stroke-width="2.2" stroke-linejoin="round"/>
   <path d="M50 8V176M50 226V246" stroke="#66011944" stroke-width="2.2" fill="none"/>
@@ -310,14 +332,15 @@ function mapSvg(){
   <path d="M30 176H50M30 226H50" stroke="#660119" stroke-width="2.4" stroke-linecap="round"/>
   <text x="18" y="205" text-anchor="middle" transform="rotate(-90 18 205)" style="font:400 11px var(--sans);fill:#660119;letter-spacing:.2em">ВХОД</text>
   <path d="M26 201h20m-6-5 6 5-6 5" stroke="#660119" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
-  TABLES.forEach(t=>{
+  TABLES.filter(t=>t.n<=tablesOf(S,g)).forEach(t=>{
     const st=tableState(t.n),sel=selTable==t.n;
     s+=`<g class="tb s-${st.s} ${sel?'sel':''}" onclick="selT(${t.n})" role="button" aria-label="Стол ${t.n}">`+
     (t.round?`<circle class="ring" cx="${t.x}" cy="${t.y}" r="31"/><circle class="sh" cx="${t.x}" cy="${t.y}" r="26"/>`:`<rect class="ring" x="${t.x-35}" y="${t.y-35}" width="70" height="70" rx="18"/><rect class="sh" x="${t.x-31}" y="${t.y-31}" width="62" height="62" rx="14"/>`)+
     `<text x="${t.x}" y="${t.y+3}" text-anchor="middle">${t.n}</text><text class="sub" x="${t.x}" y="${t.y+16}" text-anchor="middle">${t.seats} места</text>`+
     (st.c?`<circle class="bd" cx="${t.x+(t.round?20:26)}" cy="${t.y-(t.round?20:26)}" r="9"/><text class="bt" x="${t.x+(t.round?20:26)}" y="${t.y-(t.round?16.5:22.5)}" text-anchor="middle">${st.c}</text>`:'')+`</g>`;
   });
-  return s+'</svg>';
+  const n=tablesOf(S,g),more=[];for(let i=plan?TABLES.length+1:1;i<=n;i++){const t=tableState(i);more.push(`<button class="btn sm ${selTable==i?'':'o'}" onclick="selT(${i})">Стол ${i}${t.c?' · '+t.c:''}</button>`)}
+  return (plan?s+'</svg>':'<b>Столы</b>')+(more.length?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${more.join('')}</div>`:'');
 }
 function selT(n){selTable=selTable==n?null:n;openOrd=null;paint()}
 function optsHtml(l){return (l.opts||[]).map(x=>`<div class="ol"><span>${esc(x.t)}</span><b>${x.p?'+'+x.p+' ₽':'бесплатно'}</b></div>`).join('')||'<div class="ol"><span>Без добавок</span></div>'}
@@ -349,7 +372,7 @@ function payBox(o){
 function ordCard(o){
   const op=openOrd==o.id,min=Math.floor((Date.now()-o.t)/60000),late=o.st<2&&min>=7;
   return `<div class="ord ${op&&selTable==o.table?'hl':''} ${late?'late':''}">
-  <button class="oh" onclick="openO(${o.id})"><div class="tn"><small>${o.table=='take'||o.table=='hall'?'':'стол'}</small>${o.table=='take'?'↗':o.table=='hall'?'🏠':o.table}</div><div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="onum">№${ono(o)}</b><span class="pill p${o.st}">${['Новый','Готовится','Готов'][o.st]}</span>${late?`<span class="pill p0">${o.st==1?'готовится':'ждёт'} ${dur(min)}</span>`:''}</div><div class="mu" style="margin-top:3px">${o.lines.map(l=>esc(l.n)+' ×'+l.qty).join(', ')}</div></div><div style="text-align:right"><b>${rub(o.paid!=null?o.paid:o.sum)}</b><div class="mu">${ago(o.t)}</div>${o.pay=='cash'?'<span class="pbadge cash">на кассе</span>':'<span class="pbadge on">оплачено</span>'}</div></button>
+  <button class="oh" onclick="openO(${o.id})"><div class="tn"><small>${o.table=='take'||o.table=='hall'?'':'стол'}</small>${o.table=='take'?'↗':o.table=='hall'?'🏠':o.table}</div><div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="onum">№${ono(o)}</b><span class="pill p${o.st}">${['Новый','Готовится','Готов'][o.st]}</span>${late?`<span class="pill p0">${o.st==1?'готовится':'ждёт'} ${dur(min)}</span>`:''}</div><div class="mu" style="margin-top:3px">${o.lines.map(l=>esc(l.n)+' ×'+l.qty).join(', ')}</div>${ptAll()&&ptAddr(S,o.shop)?`<div class="mu"><b>${esc(ptAddr(S,o.shop))}</b></div>`:''}</div><div style="text-align:right"><b>${rub(o.paid!=null?o.paid:o.sum)}</b><div class="mu">${ago(o.t)}</div>${o.pay=='cash'?'<span class="pbadge cash">на кассе</span>':'<span class="pbadge on">оплачено</span>'}</div></button>
   ${op?`<div class="ob">
     ${payBox(o)}
     ${o.name?`<div class="ol"><span>Гость</span><b>${esc(o.name)}</b></div>`:''}
@@ -358,17 +381,17 @@ function ordCard(o){
     <div class="ol"><span>Принят в</span><b>${hm(o.t)}</b></div>
     ${o.note?`<div class="note">Комментарий к заказу: ${esc(o.note)}</div>`:''}
     ${o.lines.map(l=>`<div class="ln"><div class="t"><span>${esc(l.n)} × ${l.qty}</span><span>${rub(l.unit*l.qty)}</span></div>${optsHtml(l)}${l.note?`<div class="note">Пожелание: ${esc(l.note)}</div>`:''}</div>`).join('')}
-    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ${o.st==1?'ok':''}" style="flex:1" onclick="nextSt(${o.id})">${o.st==2&&o.pay=='cash'?'Оплата получена, выдать':['Взять в работу','Готов, позвать гостя','Выдан'][o.st]}</button><button class="btn o" onclick="cancelO(${o.id})">Отмена</button></div>
+    <div class="acts" style="display:flex;gap:8px;margin-top:10px"><button class="btn ${o.st==1?'ok':''}" style="flex:1" onclick="nextSt(${o.id})">${o.st==2&&o.pay=='cash'?'Оплата получена, выдать':['Взять в работу','Готов, позвать гостя','Выдан'][o.st]}</button><button class="btn o" onclick="cancelO(${o.id})">Отмена</button></div>
   </div>`:''}</div>`;
 }
 const LATE_MIN=10;
-const lateList=()=>S.orders.filter(o=>o.st==0&&Date.now()-o.t>=LATE_MIN*60000);
+const lateList=()=>myOrd().filter(o=>o.st==0&&Date.now()-o.t>=LATE_MIN*60000);
 const lateSeen=new Set();
 /* долгое ожидание показываем часами и днями, а не тысячами минут */
 const dur=m=>m<60?m+' мин':m<1440?Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':''):Math.floor(m/1440)+' дн.';
 /* напоминание: заказ не взят в работу больше 10 минут: плашка вверху, звонок и сообщение (один раз на заказ) */
 setInterval(()=>{if(!me)return;const l=lateList().filter(o=>!lateSeen.has(o.id));if(l.length){l.forEach(o=>lateSeen.add(o.id));beep();toast('⏰ Заказ №'+ono(l[0])+' ждёт уже '+dur(Math.floor((Date.now()-l[0].t)/60000))+'. Возьмите его в работу')}if(lateList().length&&!$('#cx')&&!$('#pz')&&!document.hidden){const a=document.activeElement;if(!(a&&['INPUT','TEXTAREA'].includes(a.tagName)))paint()}},30000);
-function openO(id){openOrd=openOrd==id?null:id;const o=S.orders.find(x=>x.id==id);selTable=openOrd&&o&&o.table!='take'&&o.table!='hall'?+o.table:null;paint()}
+function openO(id){openOrd=openOrd==id?null:id;const o=S.orders.find(x=>x.id==id);selTable=openOrd&&o&&!ptAll()&&o.table!='take'&&o.table!='hall'?+o.table:null;paint();const a=openOrd&&$('.ord .acts');if(a)a.scrollIntoView({block:'nearest'})}
 function nextSt(id){const o0=S.orders.find(o=>o.id==id);if(o0&&o0.sid&&o0.st<3)setSrvSt(o0.sid,o0.st+1);shopMut(x=>{const o=x.orders.find(o=>o.id==id);if(o&&o.st<3)o.st++;if(o&&o.st==2)logAct(x,me.name,'Заказ №'+ono(o)+' готов')});openOrd=null;touch();paint()}
 /* отмена заказа в два шага: причина → подтверждение (защита от случайного нажатия) */
 const CANCEL_REASONS=['Гость заказал случайно','Гость передумал','Гость не пришёл за заказом','Нет позиции или ингредиента','Ошибка при оформлении'];
@@ -403,16 +426,17 @@ let srvWarned=false;
 function srvExpired(){if(srvWarned)return;srvWarned=true;toast('Сессия сервера закончилась: войдите заново');setTimeout(()=>{srvWarned=false;logout()},1500)}
 let pulling=false;
 async function pullOrders(){
-  if(!srvTok()||pulling)return false;pulling=true;
+  const tk=srvTok();if(!tk||pulling)return false;pulling=true;
   try{
     const j=await sapi('staff/orders');let added=0;
+    if(srvTok()!==tk)return false;   // пока ждали ответ, сотрудник вышел
     shopMut(x=>{
       const onSrv=new Set(j.orders.map(so=>so.id));
-      const n0=x.orders.length;x.orders=x.orders.filter(o=>!(o.sid&&o.st<3&&!onSrv.has(o.sid)));if(x.orders.length!=n0)added++;   // заказов нет на сервере (например, после очистки базы): убираем из списка, чтобы не висели «ждёт N мин»
+      const n0=x.orders.length;x.orders=x.orders.filter(o=>!(o.sid&&!onSrv.has(o.sid)&&(o.st<3||!o.key)));if(x.orders.length!=n0)added++;   // заказов нет на сервере (например, после очистки базы): убираем из списка, чтобы не висели «ждёт N мин»
       j.orders.slice().reverse().forEach(so=>{
         const l=x.orders.find(o=>o.sid==so.id);
         if(l){l.num=so.num;if(l.st!=so.st)l.st=so.st;l.reason=so.reason||'';l.upd=so.upd;return}
-        x.orders.push({id:x.nextId++,sid:so.id,num:so.num,table:so.table,lines:so.lines,sum:so.sum,spent:so.spent,disc:so.disc,paid:so.paid,earn:0,credited:true,pay:so.pay,st:so.st,t:so.t,name:so.name,phone:so.phone,note:so.note,reason:so.reason||'',upd:so.upd,ps:so.ps||''});added++;
+        x.orders.push({id:x.nextId++,sid:so.id,num:so.num,shop:so.shop||0,table:so.table,lines:so.lines,sum:so.sum,spent:so.spent,disc:so.disc,paid:so.paid,earn:0,credited:true,pay:so.pay,st:so.st,t:so.t,name:so.name,phone:so.phone,note:so.note,reason:so.reason||'',upd:so.upd,ps:so.ps||''});added++;
       });
     });
     return added>0;
@@ -422,28 +446,29 @@ async function pullOrders(){
 /* ---------- стоп-лист: поиск, фильтры, крупные строки ---------- */
 const imgSrc=u=>/^(data:|https?:|\/)/.test(u)?u:'../'+u;
 const catOn=n=>(S.cats.find(c=>c.n==n)||{}).on!==0;   // раздел, выключенный владельцем, бариста не видит
-const shown=()=>S.items.filter(i=>catOn(i.c));
-const itemsCats=()=>S.cats.filter(c=>c.on!==0).map(c=>c.n).filter(n=>S.items.some(i=>i.c==n));
+const shown=()=>S.items.filter(i=>i.on&&catOn(i.c));   // скрытое владельцем бариста не видит
+const itemsCats=()=>S.cats.filter(c=>c.on!==0).map(c=>c.n).filter(n=>S.items.some(i=>i.on&&i.c==n));
 function stopRows(){
   const q=stopQ.trim().toLowerCase();
-  const list=shown().filter(i=>(!q||i.n.toLowerCase().includes(q))&&(stopCat=='all'||(stopCat=='off'?!i.on:i.c==stopCat)));
+  const list=shown().filter(i=>(!q||i.n.toLowerCase().includes(q))&&(stopCat=='all'||(stopCat=='off'?isOff(i):i.c==stopCat)));
   if(!list.length)return `<div class="card mu" style="text-align:center;padding:30px">${stopCat=='off'&&!q?'Всё в наличии. Ничего не закончилось.':'Ничего не найдено.'}</div>`;
   return S.groups.map(g=>{
     const cs=itemsCats().filter(c=>S.cats.find(x=>x.n==c).g==g&&list.some(i=>i.c==c));
     return cs.map(c=>{
-      const its=list.filter(i=>i.c==c),allOn=its.every(i=>i.on);
-      return `<div class="sh"><span>${esc(c)}</span>${me.stop&&its.length>1?`<button class="btn sm o" onclick="togCat('${esc(c)}')">${allOn?'Всё в стоп':'Вернуть всё'}</button>`:''}</div>`+
-      its.map(i=>`<button class="sr ${i.on?'':'off'}" ${me.stop?'':'disabled'} onclick="tog(${i.id})" aria-pressed="${!i.on}">${i.img?`<img src="${esc(imgSrc(i.img))}" alt="" loading="lazy" onerror="this.outerHTML='<i class=ph></i>'">`:'<i class="ph"></i>'}<span class="n"><b>${esc(i.n)}</b><small>${i.on?'в наличии':'нет в наличии'}</small></span><span class="sw ${i.on?'on':''}"><i></i></span></button>`).join('');
+      const its=list.filter(i=>i.c==c),allOn=its.every(i=>!isOff(i));
+      return `<div class="sh"><span>${esc(c)}</span>${me.stop&&its.length>1?`<button class="btn sm o" onclick="togCat(${jsq(c)})">${allOn?'Всё в стоп':'Вернуть всё'}</button>`:''}</div>`+
+      its.map(i=>`<button class="sr ${!isOff(i)?'':'off'}" ${me.stop?'':'disabled'} onclick="tog(${i.id})" aria-pressed="${isOff(i)}">${i.img?`<img src="${esc(imgSrc(i.img))}" alt="" loading="lazy" onerror="this.outerHTML='<i class=ph></i>'">`:'<i class="ph"></i>'}<span class="n"><b>${esc(i.n)}</b><small>${!isOff(i)?'в наличии':'нет в наличии'}</small></span><span class="sw ${!isOff(i)?'on':''}"><i></i></span></button>`).join('');
     }).join('');
   }).join('');
 }
 function stopView(){
-  const off=shown().filter(i=>!i.on).length,cats=itemsCats();
-  return `${me.stop?'':'<div class="warn">Стоп-лист вам не доступен. Обратитесь к владельцу.</div>'}
+  if(ptAll())return ptPick()+'<div class="card mu" style="text-align:center;padding:30px">Стоп-лист у каждой кофейни свой. Выберите кофейню выше.</div>';
+  const off=shown().filter(i=>isOff(i)).length,cats=itemsCats();
+  return `${openPts(S).length>1?`<div class="row" style="border:0;padding-top:0"><b>${esc(ptOne().addr)}</b><button class="btn sm o" onclick="setMyPt(0)">Сменить кофейню</button></div>`:''}${me.stop?'':'<div class="warn">Стоп-лист вам не доступен. Обратитесь к владельцу.</div>'}
   <input class="sq" type="search" id="sq" placeholder="Найти позицию" autocomplete="off" value="${esc(stopQ)}" oninput="stopQ=this.value;$('#srows').innerHTML=stopRows()">
-  <div class="fchips"><button class="${stopCat=='all'?'on':''}" onclick="setStopCat('all')">Все</button><button class="${stopCat=='off'?'on':''} offc" onclick="setStopCat('off')">Закончилось${off?' · '+off:''}</button>${cats.map(c=>`<button class="${stopCat==c?'on':''}" onclick="setStopCat('${esc(c)}')">${esc(c)}</button>`).join('')}</div>
+  <div class="fchips"><button class="${stopCat=='all'?'on':''}" onclick="setStopCat('all')">Все</button><button class="${stopCat=='off'?'on':''} offc" onclick="setStopCat('off')">Закончилось${off?' · '+off:''}</button>${cats.map(c=>`<button class="${stopCat==c?'on':''}" onclick="setStopCat(${jsq(c)})">${esc(c)}</button>`).join('')}</div>
   <div id="srows">${stopRows()}</div>
-  <p class="mu" style="margin-top:12px">Нажмите на позицию: она уйдёт в стоп-лист и пропадёт для гостей. Нажмите ещё раз, чтобы вернуть.</p>`;
+  <p class="mu" style="margin-top:12px">Нажмите на позицию: она уйдёт в стоп-лист и пропадёт для гостей ${openPts(S).length>1?'этой кофейни':''}. Нажмите ещё раз, чтобы вернуть.</p>`;
 }
 function setStopCat(c){stopCat=c;paint()}
 /* Цены: правки копятся как черновик и вступают в силу только после проверки списка и подтверждения */
@@ -453,7 +478,7 @@ const pVal=(i,vi)=>{const d=pdr[pk(i.id,vi)];return d!=null?d:i.vs[vi].p};
 function priceView(){
   const cats=itemsCats();
   return `<div id="pbar">${pBar()}</div><input class="sq" type="search" id="sq" placeholder="Найти позицию" autocomplete="off" value="${esc(stopQ)}" oninput="stopQ=this.value;$('#prows').innerHTML=priceRows()">
-  <div class="fchips"><button class="${prCat=='all'?'on':''}" onclick="prCat='all';paint()">Все</button>${cats.map(c=>`<button class="${prCat==c?'on':''}" onclick="prCat='${esc(c)}';paint()">${esc(c)}</button>`).join('')}</div>
+  <div class="fchips"><button class="${prCat=='all'?'on':''}" onclick="prCat='all';paint()">Все</button>${cats.map(c=>`<button class="${prCat==c?'on':''}" onclick="prCat=${jsq(c)};paint()">${esc(c)}</button>`).join('')}</div>
   <div id="prows">${priceRows()}</div>`;
 }
 function priceRows(){
@@ -490,16 +515,20 @@ function pApply(){
   pdr={};closePz();toast('Цены обновлены: '+ch.length);touch();paint();
 }
 function togCat(c){
-  if(!refresh()||!me.stop)return;
-  const its=S.items.filter(i=>i.c==c),anyOn=its.some(i=>i.on);
+  if(!refresh()||!me.stop||ptAll())return;
+  const p=sid(),its=shown().filter(i=>i.c==c),anyOn=its.some(i=>!isOff(i));
   if(anyOn&&!confirm('Убрать весь раздел «'+c+'» из наличия?'))return;
-  shopMut(x=>{x.items.forEach(i=>{if(i.c==c)i.on=anyOn?0:1});logAct(x,me.name,`Раздел «${c}»: ${anyOn?'всё в стоп-листе':'всё снова в наличии'}`)});touch();paint();
+  shopMut(x=>{x.items.forEach(i=>{if(i.c==c&&i.on)setOff(i,p,anyOn)});logAct(x,me.name,`Раздел «${c}»: ${anyOn?'всё в стоп-листе':'всё снова в наличии'}${ptNote()}`)});touch();paint();
 }
-function tog(id){if(!refresh()||!me.stop)return;let on;shopMut(x=>{const i=x.items.find(i=>i.id==id);i.on=i.on?0:1;on=i.on;logAct(x,me.name,`«${i.n}»: ${i.on?'снова в наличии':'в стоп-листе'}`)});const it=S.items.find(i=>i.id==id);toast(`«${it?it.n:''}»: ${on?'в наличии':'в стоп-листе'}`);touch();paint()}
+function tog(id){
+  if(!refresh()||!me.stop||ptAll())return;const p=sid(),i0=S.items.find(i=>i.id==id);if(!i0)return;const off=!isOff(i0);
+  shopMut(x=>{const i=x.items.find(i=>i.id==id);if(!i)return;setOff(i,p,off);logAct(x,me.name,`«${i.n}»: ${off?'в стоп-листе':'снова в наличии'}${ptNote()}`)});
+  toast(`«${i0.n}»: ${off?'в стоп-листе':'в наличии'}`);touch();paint();
+}
 function ordersView(live,all,done){
   return `<div class="cols ordv"><div>
-    <div class="map">${mapSvg()}<div class="legend"><span><i style="background:#66011924;border-color:#660119"></i>новый</span><span><i style="background:#f6e7d4;border-color:#43472e"></i>готовится</span><span><i style="background:#43472e3d;border-color:#43472e"></i>готов</span><span><i style="background:#fdf7e8"></i>свободен</span></div></div>
-    ${shown().some(i=>!i.on)?`<button class="card w stopnote" onclick="tabNow='stop';stopCat='off';paint();scrollTo(0,0)"><b>Сейчас в стоп-листе: ${shown().filter(i=>!i.on).length}</b><span class="mu">Открыть список</span></button>`:''}
+    ${ptPick()}${ptAll()?'':`<div class="map">${mapSvg()}<div class="legend"><span><i style="background:#66011924;border-color:#660119"></i>новый</span><span><i style="background:#f6e7d4;border-color:#43472e"></i>готовится</span><span><i style="background:#43472e3d;border-color:#43472e"></i>готов</span><span><i style="background:#fdf7e8"></i>свободен</span></div></div>`}
+    ${shown().some(isOff)?`<button class="card w stopnote" onclick="tabNow='stop';stopCat='off';paint();scrollTo(0,0)"><b>Сейчас в стоп-листе: ${shown().filter(isOff).length}</b><span class="mu">Открыть список</span></button>`:''}
   </div><div>
     ${lateList().length?`<div class="card" style="background:#f6e7d4;color:#660119;margin-bottom:10px"><b>⏰ Не взято в работу более ${LATE_MIN} минут</b><br>${lateList().map(o=>`<button class="btn sm" style="margin:6px 6px 0 0" onclick="openO(${o.id});scrollTo(0,0)">№${ono(o)} · ${dur(Math.floor((Date.now()-o.t)/60000))}</button>`).join('')}</div>`:''}
     <div class="row" style="border:0;padding-top:0"><h2 style="margin:0">Заказы${selTable?' · стол '+selTable:''}</h2>${selTable?`<button class="btn sm o" onclick="selTable=null;paint()">Показать все</button>`:''}</div>
@@ -513,22 +542,22 @@ function paint(){
   if(!refresh())return;
   if(tabNow=='price'&&!me.price)tabNow='orders';
   const y=scrollY;
-  let live=S.orders.filter(o=>o.st<3).sort((a,b)=>a.st==b.st?a.t-b.t:a.st-b.st);
+  let live=myOrd().filter(o=>o.st<3).sort((a,b)=>a.st==b.st?a.t-b.t:a.st-b.st);
   const all=live.length;
   if(selTable)live=live.filter(o=>o.table==selTable);
-  const done=S.orders.filter(o=>o.st>=3).slice(-6).reverse();
-  const off=shown().filter(i=>!i.on).length,P=S.pause;
+  const done=myOrd().filter(o=>o.st>=3).slice(-6).reverse();
+  const off=shown().filter(isOff).length,mp=ptAll()?openPts(S):[{id:sid(),addr:''}],P=!ptAll()&&pauseAt(S,sid());
   root.innerHTML=`<div class="wrap">
   <div class="top"><div class="logo"><img class="lg" src="../img/logo.svg" alt="Loco"><small>смена · ${esc(me.name)}${String(me.name).toLowerCase()==String(me.role).toLowerCase()?'':', '+esc(me.role)}</small></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="chip">${all} в работе</span><button class="btn o sm" onclick="logout()">Выйти</button></div></div>
   ${pushBar()}
-  ${P?`<div class="pausebar"><div><b>Приём заказов приостановлен</b><span>${esc(P.by)}, с ${hm(P.t)} · ${esc(P.reason)}</span></div>${me.pause?`<button class="btn sm" onclick="openResume()">Возобновить</button>`:''}</div>`:''}
+  ${mp.map(g=>{const p=pauseAt(S,g.id);return p?`<div class="pausebar"><div><b>Приём заказов приостановлен${g.addr?': '+esc(g.addr):''}</b><span>${esc(p.by)}, с ${hm(p.t)} · ${esc(p.reason)}</span></div>${me.pause?`<button class="btn sm" onclick="openResume(${g.id})">Возобновить</button>`:''}</div>`:''}).join('')}
   <div class="tabsw"><button class="${tabNow=='orders'?'on':''}" onclick="setTab('orders')">Заказы${all?`<i class="cnt">${all}</i>`:''}</button><button class="${tabNow=='stop'?'on':''}" onclick="setTab('stop')">Стоп-лист${off?`<i class="cnt r">${off}</i>`:''}</button>${me.price?`<button class="${tabNow=='price'?'on':''}" onclick="setTab('price')">Цены</button>`:''}</div>
   ${tabNow=='stop'?stopView():tabNow=='price'?priceView():ordersView(live,all,done)}
   ${me.pause&&!P?`<button class="emerg" onclick="openPause()">Экстренно приостановить приём заказов</button>`:''}</div>
   ${me.bonus?`<div class="scanbar"><button class="scanbtn" onclick="openScan()" aria-label="Сканировать QR-код гостя"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="3" height="3"/><rect x="13" y="8" width="3" height="3"/><rect x="8" y="13" width="3" height="3"/><path d="M13 13h3v3"/></svg>Сканировать QR</button></div>`:''}`;
   scrollTo(0,y);
 }
-function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2000)}
+function toast(t){document.querySelectorAll('body>.toast').forEach(e=>e.remove());const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2000)}
 /* сигнал нового заказа: мягкий мелодичный перезвон (~2 с), один раз */
 let actx=null;
 function audio(){try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();if(actx.state=='suspended')actx.resume();return actx}catch(e){return null}}
@@ -557,7 +586,7 @@ async function pushCheck(){
   if(Notification.permission=='denied'){pushSt='denied';return}
   if(Notification.permission!='granted'){pushSt='off';return}
   try{const reg=await navigator.serviceWorker.register('../sw.js'),sub=await reg.pushManager.getSubscription();
-    if(sub){await sapi('staff/push/subscribe',sub.toJSON()).catch(()=>{});pushSt='on'}else pushSt='off'}catch(e){pushSt='off'}
+    if(sub){await sapi('staff/push/subscribe',{...sub.toJSON(),shop:myPt}).catch(()=>{});pushSt='on'}else pushSt='off'}catch(e){pushSt='off'}
 }
 async function pushOn(){
   try{
@@ -565,7 +594,7 @@ async function pushOn(){
     const reg=await navigator.serviceWorker.register('../sw.js');await navigator.serviceWorker.ready;
     const key=(await (await fetch(API+'push/key')).json()).key;let sub=await reg.pushManager.getSubscription();
     if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64(key)});
-    await sapi('staff/push/subscribe',sub.toJSON());pushSt='on';toast('Уведомления о заказах включены');beep();
+    await sapi('staff/push/subscribe',{...sub.toJSON(),shop:myPt});pushSt='on';toast('Уведомления о заказах включены');beep();
   }catch(e){toast('Не удалось включить уведомления')}
   paint();
 }
@@ -577,7 +606,7 @@ function pushBar(){
   return `<div class="pausebar" style="background:#f6e7d4;color:#660119"><div><b>Включите уведомления о заказах</b><span>Придёт push со звуком, даже если приложение закрыто</span></div><button class="btn sm" onclick="pushOn()">Включить</button></div>`;
 }
 const typing=()=>['INPUT','SELECT','TEXTAREA'].includes(document.activeElement&&document.activeElement.tagName);
-function start(){pushCheck().then(()=>{if(me)paint()});paint();shopPull().then(()=>{S=loadShop();paint()});pausePull().then(()=>{S=loadShop();paint()});pullOrders().then(()=>{S=loadShop();lastCount=S.orders.length;paint()});lastCount=S.orders.length;shopMut(x=>{x.live=Date.now()})}
+function start(){pushCheck().then(()=>{if(me)paint()});paint();shopPull().then(()=>{S=loadShop();paint()});pausePull().then(()=>{S=loadShop();paint()});pullOrders().then(()=>{S=loadShop();lastCount=newest();paint()});lastCount=newest();shopMut(x=>{x.live=Date.now()})}
 /* живое обновление: заказы от гостей, сигнал о новом заказе, «пульс» для приложения гостя */
 setInterval(async()=>{
   if(!me)return;
@@ -585,11 +614,11 @@ setInterval(async()=>{
   shopMut(x=>{x.live=Date.now()});
   try{setMe((await sapi('staff/me',{})).staff)}catch(e){if(e.status==401){srvExpired();return}}
   const before=lastCount;await pullOrders();await pausePull();await shopPull();S=loadShop();
-  if(before>=0&&S.orders.length>before){beep();toast('Новый заказ')}
-  lastCount=S.orders.length;
+  if(before>=0&&newest()>before){beep();toast('Новый заказ')}
+  lastCount=newest();
   if(!typing())paint();
 },4000);
-addEventListener('storage',e=>{if(me&&e.key==SHOP_KEY&&!typing()){const b=lastCount;S=loadShop();if(b>=0&&S.orders.length>b){beep();toast('Новый заказ')}lastCount=S.orders.length;paint()}});
+addEventListener('storage',e=>{if(me&&e.key==SHOP_KEY&&!typing()){const b=lastCount;S=loadShop();if(b>=0&&newest()>b){beep();toast('Новый заказ')}lastCount=newest();paint()}});
 ['click','keydown'].forEach(ev=>addEventListener(ev,()=>touch(),{passive:true}));
 (async()=>{
   {
@@ -598,7 +627,7 @@ addEventListener('storage',e=>{if(me&&e.key==SHOP_KEY&&!typing()){const b=lastCo
       try{setMe((await sapi('staff/me',{})).staff);start();return}
       catch(e){if(e.offline&&s.me){setMe(s.me);start();return}logout();return}
     }
-    loginView();
+    purgeGuests();loginView();
     setInterval(()=>{if(!me&&lockLeft('staff')>0&&!typing())loginView()},1000);
     return;
   }

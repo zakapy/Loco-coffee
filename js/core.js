@@ -1,127 +1,10 @@
 /* Общее ядро: данные кофейни, пароли, TOTP, QR. Подключается в гостевом приложении и в обеих панелях. */
 const SHOP_KEY='loco_shop_v5',GUEST_KEY='loco_guest_v2';
-const PLACE_DEF={limit:false,from:8,to:22,geo:false,lat:0,lon:0,radius:150,addr:''};
 /* номер заказа, который видят и гость, и бариста: номер за день с сервера (у заказов без него — уникальный номер сервера, у локальных — свой) */
 const ono=o=>o.num||o.sid||o.id;
-const SHOP_FIELDS=['groups','cats','items','mods','bonus','banner','banners','orders','nextId','staff','breaks','brk','log','admin','base','week','live','demoStaff','kitchen','place','pause','pauses','clients','mig'];
+const SHOP_FIELDS=['groups','cats','items','mods','bonus','banner','banners','orders','nextId','staff','breaks','brk','log','admin','base','week','live','demoStaff','kitchen','place','pz','pauses','clients','mig'];
 const GUEST_FIELDS=['favs','cart','user','mine','last'];
 
-const ML=(ms,ps,alts)=>ms.map((m,i)=>({l:m+' мл',p:ps[i],...(alts?{alt:alts[i]}:{})}));
-const V1=(p,l)=>[{l:l||'',p}];
-/* меню Loco: названия и цены с меню-борда кофейни. Цена 0 — позиция есть на фото, но цены на борде нет:
-   гость видит «цена уточняется» и заказать не может, пока владелец не поставит цену в кабинете. */
-function seedShop(){
-  const I=[];let id=100;
-  const add=(c,n,img,d,vs,x={})=>I.push({id:++id,img:img?(['espresso','cappuccino','latte','flatwhite'].includes(img)?'img/photo/':'img/menu/')+img+'.webp':'',c,n,a:'latte',d,vs,on:1,ch:[],...x});
-  /* объёмы и цены; milk — позиция с молоком: с альтернативным молоком каждый объём дороже на 100 ₽ */
-  const two=(l,ps)=>ML(l,ps),milk=(l,ps)=>ML(l,ps,ps.map(p=>p+100)),M={alt:1},one=p=>V1(p);
-  add('Классика','Эспрессо','espresso','Плотный и короткий',ML([30],[100]));
-  add('Классика','Допио','doppio','Двойная порция эспрессо',ML([60],[130]));
-  add('Классика','Ристретто','ristretto','Самый концентрированный',ML([18],[100]));
-  add('Классика','Американо','americano','Эспрессо и горячая вода',two([200,300],[150,190]));
-  add('Классика','Капучино','cappuccino','Эспрессо под плотной молочной пенкой',milk([250,350],[200,250]),M);
-  add('Классика','Латте','latte','Мягкий и молочный',milk([350],[220]),M);
-  add('Классика','Флэт уайт','flatwhite','Двойной эспрессо и бархатное молоко',milk([250,350],[230,280]),M);
-  add('Классика','Раф','raf','Эспрессо на ванильных сливках',milk([250,350],[300,350]),M);
-  add('Классика','Бамбл','bumble','Эспрессо и апельсиновый сок со льдом',ML([400],[350]));
-  const S1=(n,img,d,ps)=>add('Фирменный кофе',n,img,d,milk([250,350],ps),M);
-  S1('Вишнёвая панакота','cherry-pannacotta','Кофе со вкусом сливочного десерта и вишни',[300,350]);
-  S1('Банан-черника','','Кофе с бананом и черникой',[350,400]);
-  S1('Сырный','cheese','Нежный, со сливочно-сырным вкусом',[300,350]);
-  S1('Раф солёный крекер','raf-cracker','Сливочный раф с солоноватой ноткой крекера',[380,430]);
-  S1('Раф лимонный','raf-lemon','Сливочный раф с лимоном',[380,430]);
-  S1('Раф халва-арахис','raf-halva','Сливочный раф с халвой и арахисом',[380,430]);
-  S1('Лав ис','loveis','Вкус той самой жвачки из детства',[300,350]);
-  S1('Тёмный элексир Loco','elixir','Фирменный напиток Loco',[350,400]);
-  S1('Тарт с малиной','raspberry-tart','Кофе со вкусом малинового тарта',[350,400]);
-  const T=(n,img,d)=>add('Авторский чай',n,img,d,two([350,650],[300,400]));
-  T('Облепиховый','seabuckthorn','Яркий чай с облепихой');
-  T('Груша-карамель-ромашка','pear-chamomile','Ромашковый чай с грушей и карамелью');
-  T('Манго-яблоко-ваниль','','Фруктовый чай с ванилью');
-  T('Малина-мята','','Малина и свежая мята');
-  const leaf=(n,d,v)=>add('Листовой чай',n,'',d,two([350,650],[130,190]),{ch:[{k:'sort',t:'Сорт',v}]});
-  leaf('Чёрный чай','Листовой, заваривается для вас',['Эрл грей','Ассам','Чабрец','Мятный','Фруктовый']);
-  leaf('Зелёный чай','Листовой, заваривается для вас',['Молочный улун','Жасмин','Сенча','Монастырский']);
-  add('Горячие напитки','Глинтвейн пряная ягода','mulled','Безалкогольный, согревающий, с ягодами и специями',one(250));
-  add('Горячие напитки','Горячий шоколад','hot-chocolate','Густой и шоколадный',one(250));
-  add('Горячие напитки','Какао','cocoa','Как в детстве',milk([250,350],[200,250]),M);
-  add('Горячие напитки','Детский некофе','kids','Тёплый молочный напиток без кофеина',one(150));
-  const MT=(n,img,d)=>add('Матча',n,img,d,milk([0],[300]).map(v=>({...v,l:''})),M);
-  MT('Матча классическая','matcha','Японская матча на молоке');
-  MT('Матча груша-манго','matcha-pear','Матча с грушей и манго');
-  MT('Матча зелёное яблоко','matcha-apple','Матча с кислинкой зелёного яблока');
-  MT('Матча сакура-миндаль','matcha-sakura','Матча с сакурой и миндалём');
-  const C=(n,img,d,vs,x)=>add('Кофейные напитки',n,img,d,vs,x);
-  C('Холодный латте','','Латте со льдом',milk([450,600],[320,420]),M);
-  C('Американо Дальгона','','Американо со взбитой кофейной пенкой',one(250));
-  C('Эспрессо-тоник','','Эспрессо, тоник и лёд',one(300));
-  C('Бамбл вишня-шоколад','','Эспрессо, вишня и шоколад со льдом',two([450,600],[350,450]));
-  C('Бамбл апельсин','bumble','Эспрессо и апельсин со льдом',two([450,600],[350,450]));
-  C('Бамбл ананас','','Эспрессо и ананас со льдом',two([450,600],[350,450]));
-  const K=(n,d)=>add('Молочные коктейли',n,'',d,ML([500],[250]));
-  K('Банановая гранола','Молочный коктейль с бананом и гранолой');
-  K('Шокомикс','Шоколадный молочный коктейль');
-  K('Клубничный чизкейк','Молочный коктейль со вкусом чизкейка');
-  K('Ванильный пломбир','Классика на пломбире');
-  add('Смузи','Пина-банана','','Ананас-миндаль-клубника / малина-банан',ML([450],[450]));
-  const N=(n,img,d)=>add('Зимние новинки',n,img,d,one(0));
-  N('Яблочный пунш','apple-punch','Тёплый пунш с яблоком и корицей');
-  N('Какао пряный мандарин','cocoa-tangerine','Какао с мандарином и специями');
-  N('Капучино по-австрийски','cappuccino-vienna','Капучино с пышной пенкой');
-  N('Фильтр с цитрусовой пеной','filter-citrus','Фильтр-кофе под цитрусовой пеной');
-  N('Руби нуар','ruby-noir','Сезонная новинка Loco');
-  N('Матча убэ-черника','matcha-ube','Матча с убэ и черникой');
-  const D=(n,img,d)=>add('Десерты',n,img,d,one(0));
-  D('Медовик с вишней','honey-cake','Медовые коржи и вишнёвая прослойка');
-  D('Моти-кейк','mochi-cake','Десерт под нежной моти-глазурью');
-  D('Чизкейк с карамелью и арахисом','cheesecake','Сливочный чизкейк, карамель и арахис');
-
-  const coffee=['var','milk','syrup','sugar','extra'];
-  const cat=(n,g,o)=>({n,g,o,on:1});
-  const coffeeCats=['Классика','Фирменный кофе','Горячие напитки','Матча','Кофейные напитки'];
-  const teaCats=['Авторский чай','Листовой чай'];
-  return {
-    groups:['Кофе','Чай','Матча','Холодное','Новинки','Десерты'],
-    cats:[
-      cat('Классика','Кофе',coffee),
-      cat('Фирменный кофе','Кофе',coffee),
-      cat('Авторский чай','Чай',['var','sugar','extra']),
-      cat('Листовой чай','Чай',['var','sugar','extra']),
-      cat('Горячие напитки','Чай',coffee),
-      cat('Матча','Матча',coffee),
-      cat('Кофейные напитки','Холодное',coffee),
-      cat('Молочные коктейли','Холодное',['var','syrup','extra']),
-      cat('Смузи','Холодное',['var','extra']),
-      cat('Зимние новинки','Новинки',['var']),
-      cat('Десерты','Десерты',['var'])
-    ],
-    items:I,
-    mods:{
-      altMilks:['Без лактозы','Банановое','Фундучное','Кокосовое','Миндальное'],
-      syrups:['Банан','Ваниль','Попкорн','Арахис','Груша','Фисташка','Лесной орех','Ирландский крем','Сгущёнка','Кокос','Миндаль','Макадамия','Имбирный пряник','Табак-ваниль','Специи','Булочка с корицей','Шоколад','Пало санто','Клён','Карамель','Солёная карамель','Паприка','Вишня','Клубника','Малина','Бабл гам','Персик','Лаванда','Огурец','Тропический микс','Коньячный','Зелёный банан','Мята','Мёд'],syrupP:30,
-      extras:[
-        {id:'decaf',n:'Кофе декаф',p:100,cats:['Классика','Фирменный кофе','Кофейные напитки']},
-        {id:'cream',n:'Молоко или сливки',p:30,cats:[...coffeeCats,...teaCats]},
-        {id:'lemon',n:'Лимон или лайм',p:20,cats:teaCats},
-        {id:'ice',n:'Стакан со льдом',p:60,cats:[...coffeeCats,...teaCats,'Молочные коктейли','Смузи']}
-      ]
-    },
-    kitchen:{limit:true,from:9,to:21},
-    place:{...PLACE_DEF},
-    bonus:{rates:[3,5,7,9],thresholds:[0,5000,12000,25000],names:['Зерно','Обжарка','Купаж','Резерв'],maxPct:30,welcome:100,birthday:100},
-    banner:{bc:'mini',head:'Зимнее меню',sub:'Сезонные напитки для тёплого настроения'},
-    banners:[
-      {id:3,k:'',t:'Твой кофейный ритуал',s:'Согревает в снегопад',img:'img/photo/winter.webp',item:I.find(i=>i.n=='Капучино').id,link:{k:'item',id:I.find(i=>i.n=='Капучино').id},on:1},
-      {id:1,k:'Сезонный хит',t:'Глинтвейн пряная ягода',s:'Согревает с первого глотка',item:I.find(i=>i.n=='Глинтвейн пряная ягода').id,link:{k:'item',id:I.find(i=>i.n=='Глинтвейн пряная ягода').id},on:1},
-      {id:2,k:'Фирменный кофе',t:'Тёмный элексир Loco',s:'Попробуйте наш фирменный',item:I.find(i=>i.n=='Тёмный элексир Loco').id,link:{k:'item',id:I.find(i=>i.n=='Тёмный элексир Loco').id},on:1}
-    ],
-    orders:[],nextId:101,
-    staff:[],breaks:[],brk:{count:2,minutes:30},log:[],admin:null,pause:null,pauses:[],clients:{},mig:[],
-    base:{},
-    week:[0,0,0,0,0,0,0],
-    live:0
-  };
-}
 /* ---------- расчёт цен: общий для приложения гостя и панелей ---------- */
 const catOf=(S,n)=>S.cats.find(c=>c.n==n)||{o:[]};
 const itemOf=(S,id)=>S.items.find(i=>i.id==id);
@@ -149,6 +32,13 @@ const mskHour=t=>(((t==null?Date.now()+SRV_OFF:t)+108e5)%864e5)/36e5;
 /* кофейня: часы приёма заказов (МСК) и место для проверки по геолокации */
 const placeOf=S=>({...PLACE_DEF,...((S&&S.place)||{})});
 function ordersOpen(S,now){const p=placeOf(S);if(!p.limit)return true;const h=mskHour(now);return p.from<=p.to?h>=p.from&&h<p.to:h>=p.from||h<p.to}
+/* кофейни: pointsOf — все, openPts — с адресом (в них можно заказать) */
+const pointsOf=S=>normPoints(placeOf(S).points);
+const openPts=S=>pointsOf(S).filter(g=>g.addr);
+const ptAddr=(S,id)=>{const g=pointsOf(S).find(g=>g.id==id);return g?g.addr:''};
+/* число столов: своё у кофейни, иначе общее */
+const tablesOf=(S,g)=>{const n=+((g&&g.tables)||placeOf(S).tables);return n>=1&&n<=99?Math.round(n):6};
+const ptDist=(g,lat,lon)=>Math.round(distM(lat,lon,g.lat,g.lon));
 function distM(a,b,c,d){const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,q=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 12742e3*Math.asin(Math.min(1,Math.sqrt(q)))}
 function kitchenOpen(S,now){const k=S.kitchen;if(!k||!k.limit)return true;const h=mskHour(now);return h>=k.from&&h<k.to}
 const catClosed=(S,n)=>!!catOf(S,n).kitchen&&!kitchenOpen(S);
@@ -164,34 +54,42 @@ function srvFill(s,d){
   ['groups','cats','items','mods','bonus','banner','banners','kitchen','place'].forEach(f=>{if(s[f]===undefined&&sn[f]!==undefined){try{o[f]=JSON.parse(sn[f])}catch(e){}}});
   return o;
 }
-function loadShop(){const s=readJSON(SHOP_KEY),d=seedShop();return s?migrateShop({...srvFill(s,d),...s,mig:s.mig||[]},d):d}
-function saveShop(S){try{localStorage.setItem(SHOP_KEY,JSON.stringify(pick(S,SHOP_FIELDS)))}catch(e){}if(typeof shopChanged=='function')shopChanged()}
+/* если память браузера заполнена, данные живут в этой вкладке: панель работает дальше, а не застывает на старых заказах */
+let shopMem=null,shopFull=0;
+function loadShop(){const s=shopMem?JSON.parse(shopMem):readJSON(SHOP_KEY),d=seedShop();return s?migrateShop({...srvFill(s,d),...s,mig:s.mig||[]},d):d}
+function saveShop(S){const j=JSON.stringify(pick(S,SHOP_FIELDS));try{localStorage.setItem(SHOP_KEY,j);shopMem=null}catch(e){shopMem=j;if(typeof toast=='function'&&Date.now()-shopFull>6e5){shopFull=Date.now();toast('Память браузера заполнена. Очистите данные сайта, когда будет возможность')}}if(typeof shopChanged=='function')shopChanged()}
 function loadGuest(){return {...seedGuest(),...(readJSON(GUEST_KEY)||{})}}
 function saveGuest(S){try{localStorage.setItem(GUEST_KEY,JSON.stringify(pick(S,GUEST_FIELDS)))}catch(e){}}
 /* изменить общие данные: перечитать, применить, записать */
 function shopMut(fn){const S=loadShop();const r=fn(S);saveShop(S);return r}
-/* приостановка приёма заказов: S.pause = текущая остановка (или null), S.pauses = история для владельца */
+/* приостановка приёма заказов: S.pz[id кофейни] = текущая остановка, S.pauses = история для владельца */
+const pauseAt=(S,id)=>(S.pz&&S.pz[id||0])||null;
+/* позиция есть в этой кофейне: on — показывает владелец, off — id кофеен, где она закончилась */
+const itemOff=(i,id)=>Array.isArray(i.off)&&i.off.includes(id||0);
+function setOff(i,id,off){const l=(i.off||[]).filter(x=>x!==id);if(off)l.push(id);i.off=l}
 const PAUSE_REASONS=['Авария или поломка оборудования','Нет электричества или воды','Чрезвычайная ситуация','Срочная уборка','Другое'];
-function setPause(on,by,reason,note){
+function setPause(on,by,reason,note,shop=0){
   const res=shopMut(x=>{
-    x.pauses=x.pauses||[];const t=Date.now();
+    x.pauses=x.pauses||[];x.pz=x.pz||{};const t=Date.now(),cur=x.pz[shop],at=openPts(x).length>1&&ptAddr(x,shop)?' · '+ptAddr(x,shop):'';
     if(on){
-      if(x.pause)return false;
-      const e={id:t,t,by,reason,note:note||'',end:null,endBy:''};
-      x.pauses.unshift(e);x.pauses=x.pauses.slice(0,100);x.pause={id:t,t,by,reason,note:e.note};
-      logAct(x,by,'Приём заказов приостановлен: '+reason+(note?' ('+note+')':''));return true;
+      if(cur)return false;
+      const e={id:t,t,by,reason,note:note||'',shop,end:null,endBy:''};
+      x.pauses.unshift(e);x.pauses=x.pauses.slice(0,100);x.pz[shop]={id:t,t,by,reason,note:e.note,shop};
+      logAct(x,by,'Приём заказов приостановлен: '+reason+(note?' ('+note+')':'')+at);return true;
     }
-    if(!x.pause)return false;
-    const e=x.pauses.find(p=>p.id==x.pause.id);if(e){e.end=t;e.endBy=by}
-    x.pause=null;logAct(x,by,'Приём заказов возобновлён');return true;
+    if(!cur)return false;
+    const e=x.pauses.find(p=>p.id==cur.id);if(e){e.end=t;e.endBy=by}
+    delete x.pz[shop];logAct(x,by,'Приём заказов возобновлён'+at);return true;
   });
-  if(res)pausePush(on,reason,note);
+  if(res)pausePush(on,reason,note,shop);
   return res;
 }
 const fmtDur=ms=>{const m=Math.max(1,Math.round(ms/60000));return m<60?m+' мин':Math.floor(m/60)+' ч '+(m%60?m%60+' мин':'')};
 function logAct(S,who,text){S.log.unshift({t:Date.now(),who,text});S.log=S.log.slice(0,80);if(typeof srvLog=='function')srvLog(text)}
 
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* строка внутри onclick="…": безопасна при любых кавычках и апострофах */
+const jsq=s=>esc(JSON.stringify(String(s)));
 const rub=n=>Math.round(n).toLocaleString('ru-RU')+' ₽';
 const hm=t=>new Date(t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
 const ago=t=>{const m=Math.floor((Date.now()-t)/60000);return m<1?'только что':(m<60?m+' мин':m<1440?Math.floor(m/60)+' ч':Math.floor(m/1440)+' дн.')+' назад'};
@@ -242,25 +140,44 @@ const pzTok=()=>{try{const p=location.pathname;return p.includes('/admin')?local
 let pzSrv=false,pzBusy=0;
 async function pzCall(path,body){
   const t=pzTok(),r=await fetch(PZ_API+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},body:body?JSON.stringify(body):undefined});
-  const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'Ошибка'),{status:r.status});return j;
+  const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error||'Ошибка'),{status:r.status,code:j.code});return j;
 }
 async function pausePull(){
   if(pzBusy)return false;
   try{
-    const j=await pzCall('pause');pzSrv=true;const p=j.pause||null,cur=loadShop().pause||null;
-    if((cur&&cur.id)!==(p&&p.id)){shopMut(x=>{x.pause=p});return true}
+    const j=await pzCall('pause');pzSrv=true;const p=j.pauses||{},sig=m=>JSON.stringify(Object.keys(m||{}).sort().map(k=>[k,m[k].id]));
+    if(sig(loadShop().pz)!==sig(p)){shopMut(x=>{x.pz=p});return true}
     return false;
   }catch(e){return false}
 }
-function pausePush(on,reason,note){
+function pausePush(on,reason,note,shop){
   if(!pzSrv)return;
   pzBusy++;
-  pzCall('staff/pause',{on,reason,note}).catch(e=>{if(typeof toast=='function')toast('Остановка не сохранилась на сервере: '+e.message)}).finally(()=>{pzBusy--;pausePull()});
+  pzCall('staff/pause',{on,reason,note,shop}).catch(e=>{if(typeof toast=='function')toast('Остановка не сохранилась на сервере: '+e.message)}).finally(()=>{pzBusy--;pausePull()});
 }
 
 /* ---------- общие данные кофейни (меню, цены, стоп-лист, бонусные условия, баннер) живут на сервере ---------- */
 const SH_FIELDS=['groups','cats','items','mods','bonus','banner','banners','kitchen','place'],SH_VER='lc_shop_ver3',SH_SNAP='lc_shop_snap3';
 let shBusy=0,shTimer=0,shPulling=false;
+/* правки баристы: стоп-лист своей кофейни и цены, только изменённые позиции */
+function itemsPatch(was,now){
+  const by=new Map(was.map(i=>[i.id,i])),out=[];
+  (now||[]).forEach(i=>{const w=by.get(i.id);if(!w)return;const r={id:i.id},p={};const a=w.off||[],b=i.off||[],st={};new Set([...a,...b]).forEach(k=>{if(a.includes(k)!==b.includes(k))st[k]=b.includes(k)?1:0});if(Object.keys(st).length)r.stop=st;
+    (i.vs||[]).forEach((v,k)=>{if(w.vs&&w.vs[k]&&w.vs[k].p!==v.p)p[k]=v.p});if(Object.keys(p).length)r.p=p;if(r.stop||r.p)out.push(r)});
+  return out;
+}
+/* слияние правок: что изменено здесь — берём отсюда, остальное — с сервера. Списки записей (меню, баннеры) сверяются по id */
+function merge3(was,mine,srv){
+  const J=JSON.stringify,obj=v=>v&&typeof v=='object'&&!Array.isArray(v),recs=v=>Array.isArray(v)&&v.every(x=>obj(x)&&x.id!==undefined);
+  if(J(mine)===J(was))return srv;if(J(srv)===J(was)||J(srv)===J(mine))return mine;
+  if(obj(was)&&obj(mine)&&obj(srv)){const o={};new Set([...Object.keys(srv),...Object.keys(mine)]).forEach(k=>{if(!(k in mine)&&k in was)return;if(!(k in srv)&&k in was&&J(mine[k])===J(was[k]))return;const v=k in mine?(k in srv?merge3(was[k],mine[k],srv[k]):mine[k]):srv[k];if(v!==undefined)o[k]=v});return o}
+  if(recs(was)&&recs(mine)&&recs(srv)){
+    const W=new Map(was.map(x=>[x.id,x])),V=new Map(srv.map(x=>[x.id,x])),M=new Set(mine.map(x=>x.id)),o=[];
+    mine.forEach(x=>{const w=W.get(x.id),v=V.get(x.id);if(v)o.push(w?merge3(w,x,v):x);else if(!w||J(x)!==J(w))o.push(x)});
+    srv.forEach(x=>{if(!M.has(x.id)&&!W.has(x.id))o.push(x)});return o;
+  }
+  return mine;
+}
 const shSnap=()=>{try{return JSON.parse(localStorage.getItem(SH_SNAP))||{}}catch(e){return {}}};
 const shOwner=()=>location.pathname.includes('/admin')&&!!pzTok();
 function srvLog(text){if(pzTok())pzCall('log/add',{text}).catch(()=>{})}
@@ -289,9 +206,25 @@ async function shopPush(all){
   if(!Object.keys(fields).length)return;
   shBusy++;
   try{
-    const prev=+localStorage.getItem(SH_VER)||0,j=await pzCall('shop/save',{fields});
-    const sn=shSnap();Object.keys(fields).forEach(f=>sn[f]=JSON.stringify(fields[f]));localStorage.setItem(SH_SNAP,JSON.stringify(sn));
-    localStorage.setItem(SH_VER,String(j.ver===prev+1||all===true?j.ver:0));
+    if(!shOwner()){   // бариста отправляет только свои правки, а не всё меню
+      const patch=itemsPatch(JSON.parse(snap.items||'[]'),x.items);
+      if(patch.length)await pzCall('shop/save',{patch});
+      localStorage.setItem(SH_VER,'0');
+    }else{
+      const base=+localStorage.getItem(SH_VER)||0;let j;
+      try{j=await pzCall('shop/save',{fields,base})}
+      catch(e){
+        if(e.code!=='ver')throw e;
+        /* меню успели изменить на другом устройстве: накладываем свои правки на свежие данные и повторяем */
+        const cur=await pzCall('shop?v=0');
+        Object.keys(fields).forEach(f=>{if(cur[f]!==undefined)fields[f]=snap[f]===undefined?fields[f]:merge3(JSON.parse(snap[f]),fields[f],cur[f])});
+        j=await pzCall('shop/save',{fields,base:cur.ver});
+        shPulling=true;try{shopMut(z=>SH_FIELDS.forEach(f=>{const v=fields[f]!==undefined?fields[f]:cur[f];if(v!==undefined)z[f]=v}))}finally{shPulling=false}
+        const sn={};SH_FIELDS.forEach(f=>{if(cur[f]!==undefined)sn[f]=JSON.stringify(cur[f])});localStorage.setItem(SH_SNAP,JSON.stringify(sn));
+      }
+      const sn=shSnap();Object.keys(fields).forEach(f=>sn[f]=JSON.stringify(fields[f]));localStorage.setItem(SH_SNAP,JSON.stringify(sn));
+      localStorage.setItem(SH_VER,String(j.ver));
+    }
   }catch(e){
     if(typeof toast=='function')toast('Изменения не сохранились на сервере: '+e.message);
     try{localStorage.setItem(SH_VER,'0')}catch(z){}

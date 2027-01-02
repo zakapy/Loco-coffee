@@ -109,6 +109,8 @@ try { db.exec('ALTER TABLE orders ADD COLUMN num INTEGER'); } catch (e) {}   // 
 db.exec('UPDATE orders SET num=(SELECT COUNT(*) FROM orders o2 WHERE o2.id<=orders.id AND (o2.created_at+10800000)/86400000=(orders.created_at+10800000)/86400000) WHERE num IS NULL');
 try { db.exec('ALTER TABLE orders ADD COLUMN cancel_reason TEXT'); } catch (e) {}   // причина отмены, которую указал сотрудник
 try { db.exec('ALTER TABLE orders ADD COLUMN late_pushed INTEGER NOT NULL DEFAULT 0'); } catch (e) {}   // напоминание «заказ не взят в работу» уже отправлено
+try { db.exec('ALTER TABLE orders ADD COLUMN shop INTEGER NOT NULL DEFAULT 0'); } catch (e) {}   // id кофейни из настройки place.points, 0 — не указана
+try { db.exec('ALTER TABLE push_subs ADD COLUMN shop INTEGER NOT NULL DEFAULT 0'); } catch (e) {}   // кофейня устройства сотрудника, 0 — все
 try { db.exec('ALTER TABLE push_subs ADD COLUMN staff_id INTEGER'); } catch (e) {} // устройство сотрудника: push о новых заказах
 
 /* журнал согласий: записи не удаляются, тексты версий неизменяемы */

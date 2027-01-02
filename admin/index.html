@@ -7,16 +7,17 @@
 <link rel="icon" type="image/png" href="../img/icon-192.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <title>Loco — управление</title>
-<link rel="stylesheet" href="../css/panel.css?v=2">
+<link rel="stylesheet" href="../css/panel.css?v=3">
 <link rel="stylesheet" href="../fonts/v2/fonts.css">
 <link rel="stylesheet" href="../css/loco.css?v=3">
 </head>
 <body>
 <div id="root"></div>
 <script src="../js/config.js?v=3"></script>
-<script src="../demo/runtime.js?v=11"></script>
+<script src="../demo/runtime.js?v=14"></script>
 <script src="../lib/qrcode.js"></script>
-<script src="../js/core.js?v=7"></script>
+<script src="../js/seed.js?v=3"></script>
+<script src="../js/core.js?v=10"></script>
 <script>
 const SESSION='lc_admin_session',IDLE=30*24*3600e3,ISSUER='Loco';
 let S=loadShop(),authed=false,tabNow='home',period='all',flow={step:'login',err:'',busy:false,setup:null,pending:null,tries:0,codes:null,resetAsk:false};
@@ -258,7 +259,7 @@ function panel(){
   if(!TABS.some(t=>t[0]==tabNow))tabNow='home';
   const body={home:homeTab,menu:menuTab,design:designTab,clients:clientsTab,news:newsTab,staff:staffTab,consents:consentsTab,shift:shiftTab,set:setTab,log:logTab,sec:secTab}[tabNow]();
   root.innerHTML=`<div class="wrap"><div class="top"><div class="logo"><img class="lg" src="../img/logo.svg" alt="Loco"><small>управление · владелец</small></div><button class="btn o sm" onclick="logout()">Выйти</button></div>
-  ${S.pause?`<div class="note" style="background:#f6e7d4;color:#660119;margin:0 0 12px"><b>Приём заказов приостановлен</b> · ${esc(S.pause.by)}, с ${hm(S.pause.t)}. Причина: ${esc(S.pause.reason)}. <a href="#" onclick="tabNow='home';panel();return false" style="color:inherit">Подробнее</a></div>`:''}
+  ${pzPts().map(g=>{const p=pauseAt(S,g.id);return p?`<div class="note" style="background:#f6e7d4;color:#660119;margin:0 0 12px"><b>Приём заказов приостановлен${g.addr?': '+esc(g.addr):''}</b> · ${esc(p.by)}, с ${hm(p.t)}. Причина: ${esc(p.reason)}. <a href="#" onclick="tabNow='home';panel();return false" style="color:inherit">Подробнее</a></div>`:''}).join('')}
   <div class="nav">${TABS.map(([k,l])=>`<button class="${tabNow==k?'on':''}" onclick="tabNow='${k}';touch();panel();scrollTo(0,0)">${k=='clients'&&phq.pending.length?l+' <span class="pill p1" style="padding:1px 8px">'+phq.pending.length+'</span>':l}</button>`).join('')}</div>${dfl.length?`<div id="pbar" style="top:8px"><div class="pbar"><span><b>Изменений в меню: ${dfl.length}</b><small>Пока не подтверждено, гости видят прежнее меню</small></span><button class="btn sm o" onclick="stgReset()">Отменить все</button><button class="btn sm" onclick="stgReview()">Проверить и опубликовать</button></div></div>`:''}${body}</div>`;
   const nv=root.querySelector('.wrap > .nav');
   if(nv){nv.scrollLeft=nx;const b=nv.querySelector('button.on');if(b){const l=b.offsetLeft,r=l+b.offsetWidth,w=nv.clientWidth;   // выбранный раздел всегда виден целиком
@@ -347,23 +348,25 @@ function homeTab(){
   <p class="mu">${note}</p></div>
   <div><div class="card w"><h3>Выручка по дням недели</h3><div class="week">${w.map((v,i)=>`<div class="${i==ti?'today':''}"><i style="height:${Math.max(4,v/wm*90)}px"></i>${days[i]}</div>`).join('')}</div></div>${pauseCard()}</div></div>`;
 }
+/* кофейни для паузы: адрес показываем, только когда их несколько */
+const pzPts=()=>{const L=openPts(S);return L.length>1?L:[{id:L[0]?L[0].id:0,addr:''}]};
 function pauseCard(){
-  const P=S.pause,hist=(S.pauses||[]).slice(0,15);
+  const hist=(S.pauses||[]).slice(0,15),many=openPts(S).length>1;
   return `<div class="card w"><h3>Приём заказов</h3>
-  ${P?`<div class="note" style="background:#f6e7d4;color:#660119;margin-top:10px"><b>Сейчас приём приостановлен</b><br>${esc(P.by)} · с ${hm(P.t)} (${fmtDur(Date.now()-P.t)})<br>Причина: ${esc(P.reason)}${P.note?'. '+esc(P.note):''}</div>
-  <button class="btn full" style="margin-top:10px" onclick="ownerResume()">Возобновить приём заказов</button>`
+  ${pzPts().map(g=>{const P=pauseAt(S,g.id);return `<div style="padding:8px 0">${g.addr?`<b>${esc(g.addr)}</b>`:''}${P?`<div class="note" style="background:#f6e7d4;color:#660119;margin-top:10px"><b>Сейчас приём приостановлен</b><br>${esc(P.by)} · с ${hm(P.t)} (${fmtDur(Date.now()-P.t)})<br>Причина: ${esc(P.reason)}${P.note?'. '+esc(P.note):''}</div>
+  <button class="btn full" style="margin-top:10px" onclick="ownerResume(${g.id})">Возобновить приём заказов</button>`
   :`<div class="row" style="border:0"><span>Статус</span><span class="pill p2">приём идёт</span></div>
-  <button class="btn red full" onclick="ownerPause()">Приостановить приём заказов</button>`}
+  <button class="btn red full" onclick="ownerPause(${g.id})">Приостановить приём заказов</button>`}</div>`}).join('')}
   <label class="l" style="margin-top:14px">Последние остановки</label>
-  ${hist.length?hist.map(e=>`<div class="row" style="align-items:flex-start"><span><b>${esc(e.reason)}</b>${e.note?`<div class="mu">${esc(e.note)}</div>`:''}<div class="mu">Остановил: ${esc(e.by)}${e.end?` · возобновил: ${esc(e.endBy)}`:''}</div></span><span class="mu" style="text-align:right;white-space:nowrap">${new Date(e.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}, ${hm(e.t)}<br>${e.end?fmtDur(e.end-e.t):'идёт'}</span></div>`).join(''):'<p class="mu">Остановок не было.</p>'}</div>`;
+  ${hist.length?hist.map(e=>`<div class="row" style="align-items:flex-start"><span><b>${esc(e.reason)}</b>${e.note?`<div class="mu">${esc(e.note)}</div>`:''}<div class="mu">${many&&ptAddr(S,e.shop)?esc(ptAddr(S,e.shop))+'<br>':''}Остановил: ${esc(e.by)}${e.end?` · возобновил: ${esc(e.endBy)}`:''}</div></span><span class="mu" style="text-align:right;white-space:nowrap">${new Date(e.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}, ${hm(e.t)}<br>${e.end?fmtDur(e.end-e.t):'идёт'}</span></div>`).join(''):'<p class="mu">Остановок не было.</p>'}</div>`;
 }
-function ownerPause(){
+function ownerPause(id){
   const r=prompt('Причина остановки приёма заказов:\n1 — Авария или поломка оборудования\n2 — Нет электричества или воды\n3 — Чрезвычайная ситуация\n4 — Срочная уборка\n5 — Другое\n\nВведите номер 1–5:');
   const i=parseInt(r,10)-1;if(!(i>=0&&i<PAUSE_REASONS.length))return;
   if(!confirm('Приостановить приём заказов?\nГости не смогут оформлять новые заказы.'))return;
-  setPause(true,'Владелец',PAUSE_REASONS[i],'');syncS();touch();panel();
+  setPause(true,'Владелец',PAUSE_REASONS[i],'',id);syncS();touch();panel();
 }
-function ownerResume(){if(!confirm('Возобновить приём заказов?'))return;setPause(false,'Владелец');syncS();touch();panel()}
+function ownerResume(id){if(!confirm('Возобновить приём заказов?'))return;setPause(false,'Владелец','','',id);syncS();touch();panel()}
 /* меню */
 let MN={q:'',cf:'',np:false,open:0,cats:0,sec:'items',exo:'',exq:'',ni:0};
 
@@ -481,7 +484,7 @@ function modsView(){
   <div class="card w"><h3 style="margin-bottom:6px">Новый топпинг</h3><input type="text" id="tn" placeholder="Название" maxlength="40"><button class="btn sm" onclick="exAdd(1)">Добавить</button></div>`;
 }
 const mnTog=(id,o)=>{if(o)MN.open=id;else if(MN.open==id)MN.open=0};
-const mnItem=i=>`<details ${MN.open==i.id?'open':''} ontoggle="mnTog(${i.id},this.open)"><summary><span class="mn-n">${i.img?`<img class="thumb" src="${esc(imgSrc(i.img))}" alt="">`:'<span class="thumb ph nop" title="нет фото"></span>'}<span><span>${esc(i.n)}</span><small class="mu">${esc(i.d||'')}</small></span></span><span>${i.vs.length>1?'от ':''}${rub(minPrice(i))}${i.on?'':' · скрыто'}</span></summary>
+const mnItem=i=>`<details ${MN.open==i.id?'open':''} ontoggle="mnTog(${i.id},this.open)"><summary><span class="mn-n">${i.img?`<img class="thumb" src="${esc(imgSrc(i.img))}" alt="">`:'<span class="thumb ph nop" title="нет фото"></span>'}<span><span>${esc(i.n)}</span><small class="mu">${esc(i.d||'')}</small></span></span><span>${i.vs.length>1?'от ':''}${minPrice(i)>0?rub(minPrice(i)):'без цены, гостям не видна'}${i.on?'':' · скрыто'}${i.on&&openPts(S).some(g=>itemOff(i,g.id))?' · в стоп-листе':''}</span></summary>
   <div style="padding:4px 0 14px"><label class="l">Название</label><input type="text" value="${esc(i.n)}" maxlength="60" onchange="editItem(${i.id},'n',this.value)">
   <label class="l">Описание</label><input type="text" value="${esc(i.d)}" maxlength="160" onchange="editItem(${i.id},'d',this.value)">
   <label class="l">Раздел</label><select onchange="editItem(${i.id},'c',this.value)">${S.groups.map(g=>`<optgroup label="${esc(g)}">${S.cats.filter(c=>c.g==g).map(c=>`<option ${c.n==i.c?'selected':''}>${esc(c.n)}</option>`).join('')}</optgroup>`).join('')}</select>
@@ -491,6 +494,7 @@ const mnItem=i=>`<details ${MN.open==i.id?'open':''} ontoggle="mnTog(${i.id},thi
   <button class="btn sm o" onclick="addVar(${i.id})">+ Вариант</button>
   <div class="row"><span>Альтернативное молоко</span><label class="tg"><input type="checkbox" ${i.alt?'checked':''} onchange="setAlt(${i.id},this.checked)"><span></span></label></div>
   <div class="row"><span>Показывать гостям</span><label class="tg"><input type="checkbox" ${i.on?'checked':''} onchange="editItem(${i.id},'on',this.checked?1:0)"><span></span></label></div>
+  ${i.on?pzPts().map(g=>`<div class="row"><span>В наличии${g.addr?'<br><span class="mu">'+esc(g.addr)+'</span>':''}</span><label class="tg"><input type="checkbox" ${itemOff(i,g.id)?'':'checked'} onchange="stopItem(${i.id},${g.id},!this.checked)"><span></span></label></div>`).join(''):''}
   <label class="l">Фото</label><div class="phb"><span class="phv">${i.img?`<img src="${esc(imgSrc(i.img))}" alt="">`:'<span class="mu">нет фото</span>'}</span>${pickHtml(i.img?'Заменить фото':'Загрузить фото','photo(this,'+i.id+')')}${i.img?`<button class="btn sm o" onclick="photoEdit(${i.id})">Подстроить кадр</button><button class="btn sm red" onclick="photoDel(${i.id})">Убрать</button>`:''}</div>
   <p class="mu" style="margin-top:8px">Лучше квадрат от 800×800. После выбора фото откроется редактор: можно сдвинуть, увеличить и повернуть.</p>
   <button class="btn sm red" style="margin-top:12px" onclick="delItem(${i.id})">Удалить позицию</button></div></details>`;
@@ -515,6 +519,7 @@ function menuTab(){
   <div id="mn-list">${mnList()}</div>
   ${trashCard()}`;
 }
+function stopItem(id,g,off){mut(x=>{const i=x.items.find(i=>i.id==id);if(!i)return;setOff(i,g,off);logAct(x,'Владелец',`«${i.n}»: ${off?'в стоп-листе':'снова в наличии'}${openPts(x).length>1?' · '+ptAddr(x,g):''}`)});touch();panel()}
 function editItem(id,k,v){
   const i0=S.items.find(i=>i.id==id);
   if(i0){const nv=k=='on'?(v?1:0):String(v).trim(),old=k=='on'?(i0.on?1:0):String(i0[k]||'');
@@ -892,7 +897,8 @@ async function addStaff(){
 function setTab(){
   const bo=S.bonus,k=S.kitchen||{limit:false,from:9,to:17},pl=placeOf(S);
   return `<div class="card w"><h3 style="margin-bottom:6px">Приём заказов</h3><div class="row"><span>Принимать заказы только в рабочее время</span><label class="tg"><input type="checkbox" ${pl.limit?'checked':''} onchange="setPlace('limit',this.checked)"><span></span></label></div><div class="grid2"><div><span class="mu">Открытие, часов (МСК)</span><input type="number" min="0" max="23" value="${pl.from}" onchange="setPlace('from',this.value)"></div><div><span class="mu">Закрытие, часов (МСК)</span><input type="number" min="1" max="24" value="${pl.to}" onchange="setPlace('to',this.value)"></div></div><p class="mu">Вне этого времени заказать нельзя. Время московское, не зависит от часов на телефоне гостя.</p>
-  <div class="row" style="margin-top:6px"><span>Заказ только если гость в кофейне (GPS)</span><label class="tg"><input type="checkbox" ${pl.geo?'checked':''} onchange="setPlace('geo',this.checked)"><span></span></label></div><div class="row"><span>Радиус «рядом с кофейней», м</span><input class="pi" type="number" min="30" max="5000" value="${pl.radius}" onchange="setPlace('radius',this.value)"></div><p class="mu">${pl.geo?'Сервер принимает заказ, только если телефон гостя в радиусе от кофейни ('+esc(pl.addr)+').':'<b>Проверка выключена:</b> заказать и оплатить на кассе можно из любого места. Включите обратно, когда GPS снова заработает.'}</p></div>
+  <div class="row" style="margin-top:6px"><span>Заказ только если гость в кофейне (GPS)</span><label class="tg"><input type="checkbox" ${pl.geo?'checked':''} onchange="setPlace('geo',this.checked)"><span></span></label></div><div class="row"><span>Радиус «рядом с кофейней», м</span><input class="pi" type="number" min="30" max="5000" value="${pl.radius}" onchange="setPlace('radius',this.value)"></div><p class="mu">${!pl.geo?'<b>Проверка выключена:</b> заказать и оплатить на кассе можно из любого места.':openPts(S).some(ptGeo)?'Сервер принимает заказ, только если телефон гостя рядом с выбранной кофейней. Кофейни без координат не проверяются.':'<b>Проверка пока не работает:</b> укажите координаты хотя бы одной кофейни ниже. До этого заказы принимаются отовсюду.'}</p>
+  <h3 style="margin:16px 0 6px">Кофейни</h3>${pointsOf(S).map((g,i)=>`<div style="padding:10px 0;border-top:1px solid var(--line)"><span class="mu">Адрес</span><input type="text" id="pt-a${i}" maxlength="120" value="${esc(g.addr)}" placeholder="Пока без адреса" onchange="ptSet(${i},'addr',this.value)">${g.addr?'':'<p class="mu">Пока адреса нет, гости видят «Адрес появится позже» и заказать сюда не могут.</p>'}<span class="mu">Координаты: широта, долгота</span><input type="text" id="pt-c${i}" placeholder="Скопируйте из карт" value="${g.lat!=null?g.lat+', '+g.lon:''}" onchange="ptSet(${i},'geo',this.value)"><div class="row"><span>Столов в зале</span><input class="pi" type="number" id="pt-t${i}" min="1" max="99" value="${tablesOf(S,g)}" onchange="ptSet(${i},'tables',this.value)"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm o" onclick="ptHere(${i})">Я сейчас в этой кофейне</button><button class="btn sm o" onclick="ptDel(${i})">Удалить</button></div></div>`).join('')}<button class="btn sm" style="margin-top:8px" onclick="ptAdd()">Добавить кофейню</button></div>
   <div class="card w"><h3 style="margin-bottom:6px">Время работы кухни</h3><div class="row"><span>Ограничивать заказ блюд по времени</span><label class="tg"><input type="checkbox" ${k.limit?'checked':''} onchange="setKitchen('limit',this.checked)"><span></span></label></div><div class="grid2"><div><span class="mu">С, часов (МСК)</span><input type="number" min="0" max="23" value="${k.from}" onchange="setKitchen('from',this.value)"></div><div><span class="mu">До, часов (МСК)</span><input type="number" min="1" max="24" value="${k.to}" onchange="setKitchen('to',this.value)"></div></div><p class="mu">Блюда из разделов кухни доступны гостям только в это время.</p></div>
   <div class="card w"><h3 style="margin-bottom:6px">Бонусная система</h3>
   ${bo.names.map((n,i)=>`<div class="row"><span>Уровень ${i+1}: название</span><input class="pi" type="text" maxlength="20" value="${esc(n)}" style="width:150px" onchange="setBonusName(${i},this.value)"></div>
@@ -904,6 +910,23 @@ function setTab(){
   <p class="mu">Начисляется один раз в год в день рождения гостя, когда он откроет приложение. Если гость 30 дней ничего не покупает, его уровень сбрасывается до первого, бонусы при этом не сгорают.</p></div>`;
 }
 function setPlace(k,v){mut(x=>{x.place={...PLACE_DEF,...(x.place||{})};if(k=='limit'||k=='geo')x.place[k]=!!v;else if(k=='radius')x.place.radius=Math.max(30,Math.min(5000,Math.round(+v)||150));else x.place[k]=Math.max(k=='to'?1:0,Math.min(k=='to'?24:23,Math.round(+v)||0));logAct(x,'Владелец',k=='geo'?(v?'Включена проверка геопозиции гостей':'Выключена проверка геопозиции гостей'):'Изменены настройки приёма заказов')});toast('Сохранено');touch();panel()}
+/* адреса и координаты кофеен для проверки «гость рядом» */
+function ptMut(fn,log){mut(x=>{x.place={...PLACE_DEF,...(x.place||{})};x.place.points=normPoints(x.place.points);fn(x.place.points);logAct(x,'Владелец',log)});toast('Сохранено');touch();panel()}
+function ptSet(i,k,v){
+  if(k=='addr')return ptMut(p=>{p[i].addr=String(v).trim().slice(0,120)},'Изменён адрес кофейни');
+  if(k=='tables')return ptMut(p=>{p[i].tables=Math.max(1,Math.min(99,Math.round(+v)||6))},'Изменено число столов');
+  v=String(v).trim();if(!v)return ptMut(p=>{p[i].lat=p[i].lon=null},'Удалены координаты кофейни');
+  const m=/^(-?\d{1,2}(?:\.\d+)?)[\s,;]+(-?\d{1,3}(?:\.\d+)?)$/.exec(v),a=m&&+m[1],o=m&&+m[2];
+  if(!m||Math.abs(a)>90||Math.abs(o)>180||(!a&&!o)){toast('Нужны два числа через запятую: широта, долгота');return panel()}
+  ptMut(p=>{p[i].lat=a;p[i].lon=o},'Заданы координаты кофейни');
+}
+function ptHere(i){
+  if(!navigator.geolocation)return toast('Этот браузер не определяет место');
+  toast('Определяем место…');
+  navigator.geolocation.getCurrentPosition(g=>{const c=g.coords;if(c.accuracy>100)return toast('Место определено неточно (±'+Math.round(c.accuracy)+' м). Попробуйте с телефона у окна');ptMut(p=>{p[i].lat=+c.latitude.toFixed(6);p[i].lon=+c.longitude.toFixed(6)},'Заданы координаты кофейни')},()=>toast('Нет доступа к геолокации'),{enableHighAccuracy:true,timeout:15000});
+}
+function ptAdd(){if((placeOf(S).points||[]).length>=20)return;ptMut(p=>{p.push({id:Math.max(0,...p.map(g=>g.id))+1,addr:'',lat:null,lon:null})},'Добавлена кофейня')}
+function ptDel(i){if(!confirm('Удалить кофейню из списка?'))return;const id=pointsOf(S)[i].id;mut(x=>x.items.forEach(z=>{if(itemOff(z,id))setOff(z,id,false)}));ptMut(p=>{p.splice(i,1)},'Удалена кофейня')}
 function setKitchen(k,v){mut(x=>{x.kitchen=x.kitchen||{limit:true,from:9,to:17};if(k=='limit')x.kitchen.limit=!!v;else x.kitchen[k]=Math.max(0,Math.min(24,Math.round(+v)||0));logAct(x,'Владелец','Изменено время работы кухни')});toast('Сохранено');touch();panel()}
 function setAltMilks(v){const a=v.split(',').map(s=>s.trim()).filter(Boolean);if(!a.length)return toast('Нужен хотя бы один вид');mut(x=>{x.mods.altMilks=a;logAct(x,'Владелец','Изменены виды альтернативного молока')});toast('Сохранено');touch()}
 function setMod(t,i,v){v=Math.max(0,Math.round(+v)||0);const nm0=t=='syrup'?'сиропа':'«'+S.mods.extras[i].n+'»',old0=t=='syrup'?S.mods.syrupP:S.mods.extras[i].p;if(v===old0)return panel();mut(x=>{const m=x.mods;if(t=='syrup')m.syrupP=v;else m.extras[i].p=v;logAct(x,'Владелец','Изменена цена добавки')});toast('Сохранено');touch()}

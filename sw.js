@@ -1,9 +1,9 @@
 /* Service worker: push-уведомления и офлайн-оболочка гостевого приложения (чтобы без интернета открывалась карта с резервным QR).
    Сначала кэш, обновление в фоне (приложение открывается сразу). API, панели баристы и владельца не кэшируются. */
-const CK='loco-shell-v11';
+const CK='loco-shell-v14';
 const BASE=new URL(self.registration.scope).pathname;
 /* всё нужное для запуска без сети кладём в кэш сразу при установке; версии ?v= должны совпадать с index.html */
-const SHELL=['','css/guest.css?v=17','fonts/v2/fonts.css','js/config.js?v=3','demo/runtime.js?v=11','lib/qrcode.js','js/core.js?v=7','img/logo.svg','fonts/v2/Manrope-400-cyrillic.woff2','fonts/v2/Manrope-400-latin.woff2','fonts/v2/Manrope-600-cyrillic.woff2','fonts/v2/Manrope-600-latin.woff2','fonts/v2/Manrope-700-cyrillic.woff2','fonts/v2/Manrope-700-latin.woff2','fonts/v2/Unbounded-300-cyrillic.woff2','fonts/v2/Unbounded-300-latin.woff2','fonts/v2/Unbounded-400-cyrillic.woff2','fonts/v2/Unbounded-400-latin.woff2','fonts/v2/Unbounded-500-cyrillic.woff2','fonts/v2/Unbounded-500-latin.woff2','img/card_cup.jpg','img/splash.h264'];
+const SHELL=['','css/guest.css?v=19','fonts/v2/fonts.css','js/config.js?v=3','demo/runtime.js?v=14','lib/qrcode.js','js/seed.js?v=3','js/core.js?v=10','img/logo.svg','fonts/v2/Manrope-400-cyrillic.woff2','fonts/v2/Manrope-400-latin.woff2','fonts/v2/Manrope-600-cyrillic.woff2','fonts/v2/Manrope-600-latin.woff2','fonts/v2/Manrope-700-cyrillic.woff2','fonts/v2/Manrope-700-latin.woff2','fonts/v2/Unbounded-300-cyrillic.woff2','fonts/v2/Unbounded-300-latin.woff2','fonts/v2/Unbounded-400-cyrillic.woff2','fonts/v2/Unbounded-400-latin.woff2','fonts/v2/Unbounded-500-cyrillic.woff2','fonts/v2/Unbounded-500-latin.woff2','img/card_cup.jpg','img/splash.h264'];
 /* Сначала кэш, обновление в фоне: приложение открывается сразу, без ожидания сети. Если версия страницы изменилась, клиентам уходит 'lc-updated'. */
 self.addEventListener('fetch',e=>{
   const r=e.request,u=new URL(r.url);

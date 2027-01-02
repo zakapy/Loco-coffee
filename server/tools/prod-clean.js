@@ -28,7 +28,7 @@ const plan = [
   ['stock_items', 'позиции остатков'], ['stock_snapshots', 'снимки остатков'],
 ];
 if (has('--news')) plan.push(['news', 'новости']);
-if (has('--users')) plan.push(['bonus_history', 'история бонусов'], ['sessions', 'сессии гостей'], ['users', 'карты гостей']);
+if (has('--users')) plan.push(['bonus_history', 'история бонусов'], ['sessions', 'сессии гостей'], ['users', 'карты гостей'], ['bonus_marks', 'отметки о выданных бонусах']);
 
 console.log('База: ' + file + (yes ? '' : '   (пробный запуск: ничего не меняется)'));
 for (const [t, n] of plan) { const c = count(t); console.log('  ' + n.padEnd(28) + (c === null ? '— таблицы нет' : c)); }

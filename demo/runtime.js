@@ -9,13 +9,13 @@
   const BASE_PATH = new URL(BASE).pathname;
   const IDB_NAME = 'loco-demo:' + BASE_PATH;
   /* учётные записи только для демо: на настоящем сервере пароли задаются в .env */
-  /* Версия стартового меню (js/core.js): увеличивайте, когда оно меняется. */
-  const MENU_REV = '4';
+  /* Версия стартового меню (js/seed.js): увеличивайте, когда оно меняется. */
+  const MENU_REV = '6';
   /* У приложения есть своя копия меню в памяти телефона, и она тоже перекрывает стартовое: убираем из неё только меню и баннеры. */
   try {
     if (localStorage.getItem('lc_demo_menu_rev') !== MENU_REV) {
       const shop = JSON.parse(localStorage.getItem('loco_shop_v5') || 'null');
-      if (shop) { ['groups', 'cats', 'items', 'mods', 'banner', 'banners'].forEach(f => delete shop[f]); localStorage.setItem('loco_shop_v5', JSON.stringify(shop)); }
+      if (shop) { ['groups', 'cats', 'items', 'mods', 'banner', 'banners', 'place'].forEach(f => delete shop[f]); localStorage.setItem('loco_shop_v5', JSON.stringify(shop)); }
       localStorage.removeItem('lc_shop_snap3'); localStorage.removeItem('lc_shop_ver3');
       localStorage.setItem('lc_demo_menu_rev', MENU_REV);
     }
@@ -205,7 +205,7 @@
   async function loadServer(saved) {
     const names = ['env', 'db', 'legal', 'secret', 'smsaero', 'geo', 'greet', 'pay', 'push', 'restik', 'shift', 'server'];
     const [src, wasm] = await Promise.all([
-      Promise.all(names.map(n => realFetch(BASE + 'server/' + n + '.js?v=10').then(r => { if (!r.ok) throw new Error('нет файла server/' + n + '.js'); return r.text(); }))),
+      Promise.all(names.map(n => realFetch(BASE + 'server/' + n + '.js?v=13').then(r => { if (!r.ok) throw new Error('нет файла server/' + n + '.js'); return r.text(); }))),
       realFetch(BASE + 'vendor/sql-wasm.wasm').then(r => r.arrayBuffer()),
       new Promise((ok, no) => { const s = document.createElement('script'); s.src = BASE + 'vendor/sql-wasm.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }),
     ]);
@@ -226,6 +226,7 @@
       'node:fs': { readFileSync: nofile, readdirSync: nofile, statSync: nofile, readFile: (f, cb) => cb(new Error('нет файла')), writeFileSync() {}, mkdirSync() {}, copyFileSync() {} },
       'node:path': path, 'node:zlib': { crc32, inflateRawSync },
     };
+    builtin['../js/seed'] = { seedShop, PLACE_DEF, normPoints, ptGeo };   // js/seed.js уже подключён страницей
     builtin.crypto = cryptoShim; builtin.fs = builtin['node:fs']; builtin.path = path;
     const cache = {}, main = {};
     const load = id => {
@@ -242,14 +243,15 @@
       return module.exports;
     };
     load.main = main;
+    load('./db'); freshMenu();   // до запуска сервера: он положит свежее стартовое меню сам
     load('./server');
   }
 
-  /* Демо-база хранит меню, сохранённое из кабинета владельца, и оно перекрывает стартовое из js/core.js.
+  /* Демо-база хранит меню, сохранённое из кабинета владельца, и оно перекрывает стартовое из js/seed.js.
      Когда стартовое меню меняется, увеличьте MENU_REV: сохранённое меню сбросится, карты гостей и заказы останутся. */
   function freshMenu() {
     if (query("SELECT v FROM settings WHERE k='demo:menu_rev'", [], true)[0]?.v === MENU_REV) return;
-    sdb.run("DELETE FROM settings WHERE k IN ('shop:groups','shop:cats','shop:items','shop:mods','shop:banner','shop:banners')");
+    sdb.run("DELETE FROM settings WHERE k IN ('shop:groups','shop:cats','shop:items','shop:mods','shop:banner','shop:banners','shop:place')");
     sdb.run("UPDATE settings SET v=CAST(v AS INTEGER)+1 WHERE k='shop_ver'");
     query("INSERT INTO settings(k,v) VALUES('demo:menu_rev',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", [MENU_REV]);
   }
@@ -272,7 +274,6 @@
     const saved = await idbGet('db');
     loadedVer = (await idbGet('ver')) || 0;
     await loadServer(saved);
-    freshMenu();
     await save();
   });
   /* один запрос к серверу: взять свежую базу, выполнить, сохранить изменения */
